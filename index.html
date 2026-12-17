@@ -1,0 +1,126 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IND 99 CLUB</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101010;color:white;font-family:Arial}
+header{padding:15px;background:#191919;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #b78b35}
+.logo{font-size:23px;color:#edc65e;font-weight:bold}
+.logo small{display:block;text-align:center;font-size:10px;letter-spacing:5px}
+.balance{background:#302719;color:#ffdc83;padding:10px;border-radius:20px}
+main{padding:15px;padding-bottom:95px}
+.page{display:none}
+.page.active{display:block}
+.banner{padding:22px;background:linear-gradient(110deg,#48300b,#171717,#795219);border:1px solid #c59b42;border-radius:14px}
+.banner h2{color:#ffdc83}
+.banner p{font-size:12px;color:#ddd}
+.heading{color:#edc66a;font-size:19px;margin:22px 0 13px}
+.games{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.poster{height:145px;border-radius:12px;border:1px solid #b18a3c;display:flex;align-items:center;justify-content:center;text-align:center}
+.poster-content{padding:7px}
+.art{font-size:43px}
+.poster h3{margin:5px;color:#ffdc83;font-size:15px}
+.poster p{font-size:10px;color:white}
+.aviator{background:radial-gradient(circle,#d94b27,#270909)}
+.slots{background:radial-gradient(circle,#d6a52e,#251504)}
+.fishing{background:radial-gradient(circle,#159ab4,#061c36)}
+.casino{background:radial-gradient(circle,#a12c39,#16080d)}
+.arcade{background:radial-gradient(circle,#7841b5,#100b27)}
+.cards{background:radial-gradient(circle,#258b52,#071b12)}
+.play{background:linear-gradient(90deg,#ad7925,#ffdf83);border:0;border-radius:20px;padding:8px 18px;font-weight:bold}
+.reward{background:#202020;border:1px solid #8b692c;padding:15px;border-radius:12px;display:flex;justify-content:space-between;align-items:center;margin-top:12px}
+.reward p{font-size:12px;color:#aaa}
+.bottom{
+position:fixed;bottom:0;left:0;width:100%;
+background:#191919;border-top:1px solid #bd963d;
+display:grid;grid-template-columns:repeat(4,1fr);
+padding:9px 0 calc(9px + env(safe-area-inset-bottom));
+z-index:99
+}
+.bottom button{background:none;border:0;color:#aaa;font-size:12px}
+.bottom button.active{color:#f2c963}
+.bottom span{display:block;font-size:22px;margin-bottom:4px}
+</style>
+</head>
+<body>
+<header>
+<div class="logo">👑 IND 99<small>CLUB</small></div>
+<div class="balance">🪙 <b id="coins">1000</b></div>
+</header>
+
+<main>
+<section id="home" class="page active">
+<div class="banner">
+<h2>WELCOME TO IND 99 CLUB</h2>
+<p>PREMIUM SOCIAL GAMING EXPERIENCE</p>
+<p>PLAY • ENJOY • COLLECT VIRTUAL REWARDS</p>
+</div>
+<h2 class="heading">🔥 Popular Games</h2>
+<div class="games">
+<div class="poster aviator"><div class="poster-content"><div class="art">✈️</div><h3>AVIATOR</h3><p>FLIGHT ARCADE</p><button class="play" onclick="openGame('Aviator')">PLAY NOW</button></div></div>
+<div class="poster slots"><div class="poster-content"><div class="art">🎰</div><h3>GOLDEN SLOTS</h3><p>VIRTUAL ARCADE</p><button class="play" onclick="openGame('Golden Slots')">PLAY NOW</button></div></div>
+<div class="poster fishing"><div class="poster-content"><div class="art">🐠</div><h3>FISHING</h3><p>FISHING ARCADE</p><button class="play" onclick="openGame('Fishing')">PLAY NOW</button></div></div>
+<div class="poster casino"><div class="poster-content"><div class="art">🃏</div><h3>CASINO CARDS</h3><p>CARD CHALLENGE</p><button class="play" onclick="openGame('Casino Cards')">PLAY NOW</button></div></div>
+<div class="poster arcade"><div class="poster-content"><div class="art">🎮</div><h3>ARCADE</h3><p>FUN CHALLENGES</p><button class="play" onclick="openGame('Arcade')">PLAY NOW</button></div></div>
+<div class="poster cards"><div class="poster-content"><div class="art">♠️</div><h3>CARD CLUB</h3><p>CLASSIC CARD GAME</p><button class="play" onclick="openGame('Card Club')">PLAY NOW</button></div></div>
+</div>
+</section>
+
+<section id="games" class="page">
+<h2 class="heading">🎮 All Games</h2>
+<p style="color:#aaa">Explore our virtual arcade games.</p>
+<div class="games" id="gameList"></div>
+</section>
+
+<section id="rewards" class="page">
+<h2 class="heading">🎁 Daily Rewards</h2>
+<div class="reward">
+<div><b>Daily Virtual Bonus</b><p>Collect 100 virtual coins</p></div>
+<button class="play" onclick="bonus()">CLAIM</button>
+</div>
+</section>
+
+<section id="profile" class="page">
+<h2 class="heading">👤 My Profile</h2>
+<div class="reward"><b>Guest Player</b><span>⭐ Level 1</span></div>
+<div class="reward"><b>Virtual Coins</b><span id="profileCoins">1000</span></div>
+</section>
+</main>
+
+<nav class="bottom">
+<button class="active" onclick="showPage('home',this)"><span>⌂</span>Home</button>
+<button onclick="showPage('games',this)"><span>🎮</span>Games</button>
+<button onclick="showPage('rewards',this)"><span>🎁</span>Rewards</button>
+<button onclick="showPage('profile',this)"><span>👤</span>Profile</button>
+</nav>
+
+<script>
+let coins=1000,claimed=false;
+function showPage(id,btn){
+document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+document.getElementById(id).classList.add('active');
+document.querySelectorAll('.bottom button').forEach(b=>b.classList.remove('active'));
+btn.classList.add('active');
+window.scrollTo(0,0);
+}
+function update(){
+document.getElementById('coins').textContent=coins;
+document.getElementById('profileCoins').textContent=coins;
+}
+function bonus(){
+if(claimed){alert('Reward already collected!');return;}
+coins+=100;claimed=true;update();
+alert('100 virtual coins added!');
+}
+function openGame(name){alert(name+' virtual game coming soon!');}
+const names=[['✈️','AVIATOR','aviator'],['🎰','GOLDEN SLOTS','slots'],['🐠','FISHING','fishing'],['🃏','CASINO CARDS','casino'],['🎮','ARCADE','arcade'],['♠️','CARD CLUB','cards']];
+document.getElementById('gameList').innerHTML=names.map(g=>
+`<div class="poster ${g[2]}"><div class="poster-content"><div class="art">${g[0]}</div><h3>${g[1]}</h3><p>VIRTUAL GAME</p><button class="play" onclick="openGame('${g[1]}')">PLAY NOW</button></div></div>`
+).join('');
+</script>
+</body>
+</html>
