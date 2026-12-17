@@ -3,124 +3,351 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>IND 99 CLUB</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
+:root{--gold:#f5c451;--bg:#090909;--panel:#171717;--muted:#aaa}
 *{box-sizing:border-box}
-body{margin:0;background:#101010;color:white;font-family:Arial}
-header{padding:15px;background:#191919;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #b78b35}
-.logo{font-size:23px;color:#edc65e;font-weight:bold}
-.logo small{display:block;text-align:center;font-size:10px;letter-spacing:5px}
-.balance{background:#302719;color:#ffdc83;padding:10px;border-radius:20px}
-main{padding:15px;padding-bottom:95px}
-.page{display:none}
-.page.active{display:block}
-.banner{padding:22px;background:linear-gradient(110deg,#48300b,#171717,#795219);border:1px solid #c59b42;border-radius:14px}
-.banner h2{color:#ffdc83}
-.banner p{font-size:12px;color:#ddd}
-.heading{color:#edc66a;font-size:19px;margin:22px 0 13px}
-.games{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.poster{height:145px;border-radius:12px;border:1px solid #b18a3c;display:flex;align-items:center;justify-content:center;text-align:center}
-.poster-content{padding:7px}
-.art{font-size:43px}
-.poster h3{margin:5px;color:#ffdc83;font-size:15px}
-.poster p{font-size:10px;color:white}
-.aviator{background:radial-gradient(circle,#d94b27,#270909)}
-.slots{background:radial-gradient(circle,#d6a52e,#251504)}
-.fishing{background:radial-gradient(circle,#159ab4,#061c36)}
-.casino{background:radial-gradient(circle,#a12c39,#16080d)}
-.arcade{background:radial-gradient(circle,#7841b5,#100b27)}
-.cards{background:radial-gradient(circle,#258b52,#071b12)}
-.play{background:linear-gradient(90deg,#ad7925,#ffdf83);border:0;border-radius:20px;padding:8px 18px;font-weight:bold}
-.reward{background:#202020;border:1px solid #8b692c;padding:15px;border-radius:12px;display:flex;justify-content:space-between;align-items:center;margin-top:12px}
-.reward p{font-size:12px;color:#aaa}
-.bottom{
-position:fixed;bottom:0;left:0;width:100%;
-background:#191919;border-top:1px solid #bd963d;
-display:grid;grid-template-columns:repeat(4,1fr);
-padding:9px 0 calc(9px + env(safe-area-inset-bottom));
-z-index:99
-}
-.bottom button{background:none;border:0;color:#aaa;font-size:12px}
-.bottom button.active{color:#f2c963}
-.bottom span{display:block;font-size:22px;margin-bottom:4px}
+body{margin:0;background:var(--bg);color:white;font-family:Arial,sans-serif;padding-bottom:85px}
+header{padding:17px 16px;background:#111;border-bottom:1px solid #493813;display:flex;justify-content:space-between;align-items:center}
+.logo{font-size:22px;font-weight:900;color:var(--gold);letter-spacing:1px}
+.small{font-size:11px;color:#aaa;margin-top:4px}
+.points{color:var(--gold);font-weight:bold}
+main{max-width:650px;margin:auto;padding:16px}
+h2{color:var(--gold);font-size:21px}
+h3{margin:8px 0}
+.card{background:var(--panel);border:1px solid #393020;border-radius:14px;padding:16px;margin:12px 0}
+.hero{background:linear-gradient(135deg,#30230b,#111);border:1px solid #88651e;border-radius:17px;padding:24px 18px;margin:12px 0}
+.hero h1{color:var(--gold);font-size:27px;margin:0 0 8px}
+.muted{color:var(--muted);font-size:13px;line-height:1.5}
+button{background:var(--gold);color:#111;border:0;border-radius:9px;padding:12px 17px;font-weight:bold;cursor:pointer}
+button.secondary{background:#292929;color:white;border:1px solid #555}
+button:disabled{opacity:.5}
+input{width:100%;padding:13px;margin:7px 0 12px;border-radius:9px;border:1px solid #51452d;background:#101010;color:white;font-size:15px}
+label{font-size:13px;color:#ccc}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.game{background:#191919;border:1px solid #40331c;border-radius:13px;padding:16px;text-align:center}
+.game .emoji{font-size:35px;margin-bottom:8px}
+.game p{font-size:12px;color:#aaa}
+nav{position:fixed;bottom:0;left:0;right:0;background:#111;border-top:1px solid #493813;display:flex;justify-content:space-around;padding:10px 3px calc(10px + env(safe-area-inset-bottom));z-index:10}
+nav button{background:transparent;color:#aaa;padding:7px 8px;font-size:12px}
+nav button.active{color:var(--gold)}
+.hidden{display:none!important}
+.notice{font-size:12px;color:#aaa;line-height:1.5}
+#message{padding:10px;border-radius:8px;margin:10px 0;font-size:13px;display:none}
+#message.error{display:block;background:#421d1d;color:#ffbaba}
+#message.success{display:block;background:#18351e;color:#b5f3c0}
+.center{text-align:center}
+.bigscore{font-size:38px;color:var(--gold);font-weight:bold;margin:20px}
 </style>
 </head>
 <body>
+
 <header>
-<div class="logo">👑 IND 99<small>CLUB</small></div>
-<div class="balance">🪙 <b id="coins">1000</b></div>
+ <div>
+  <div class="logo">👑 IND 99 CLUB</div>
+  <div class="small">PLAY • ENJOY • CONNECT</div>
+ </div>
+ <div class="points" id="headerPoints">⭐ 0 Points</div>
 </header>
 
 <main>
-<section id="home" class="page active">
-<div class="banner">
-<h2>WELCOME TO IND 99 CLUB</h2>
-<p>PREMIUM SOCIAL GAMING EXPERIENCE</p>
-<p>PLAY • ENJOY • COLLECT VIRTUAL REWARDS</p>
-</div>
-<h2 class="heading">🔥 Popular Games</h2>
-<div class="games">
-<div class="poster aviator"><div class="poster-content"><div class="art">✈️</div><h3>AVIATOR</h3><p>FLIGHT ARCADE</p><button class="play" onclick="openGame('Aviator')">PLAY NOW</button></div></div>
-<div class="poster slots"><div class="poster-content"><div class="art">🎰</div><h3>GOLDEN SLOTS</h3><p>VIRTUAL ARCADE</p><button class="play" onclick="openGame('Golden Slots')">PLAY NOW</button></div></div>
-<div class="poster fishing"><div class="poster-content"><div class="art">🐠</div><h3>FISHING</h3><p>FISHING ARCADE</p><button class="play" onclick="openGame('Fishing')">PLAY NOW</button></div></div>
-<div class="poster casino"><div class="poster-content"><div class="art">🃏</div><h3>CASINO CARDS</h3><p>CARD CHALLENGE</p><button class="play" onclick="openGame('Casino Cards')">PLAY NOW</button></div></div>
-<div class="poster arcade"><div class="poster-content"><div class="art">🎮</div><h3>ARCADE</h3><p>FUN CHALLENGES</p><button class="play" onclick="openGame('Arcade')">PLAY NOW</button></div></div>
-<div class="poster cards"><div class="poster-content"><div class="art">♠️</div><h3>CARD CLUB</h3><p>CLASSIC CARD GAME</p><button class="play" onclick="openGame('Card Club')">PLAY NOW</button></div></div>
-</div>
+<div id="message"></div>
+
+<!-- AUTH -->
+<section id="authPage">
+ <div class="hero">
+  <h1>Welcome to IND 99 CLUB</h1>
+  <p class="muted">Join the club. Play games and enjoy your experience.</p>
+ </div>
+ <div class="card">
+  <h2 id="authTitle">Login</h2>
+  <label>Email address</label>
+  <input id="email" type="email" placeholder="Enter your email">
+  <label>Password</label>
+  <input id="password" type="password" placeholder="Enter password">
+  <button id="authButton" style="width:100%" onclick="authenticate()">Login</button>
+  <p class="muted center" id="switchText">New here? <a href="#" onclick="toggleAuth();return false" style="color:#f5c451">Create account</a></p>
+  <p class="center"><a href="#" onclick="forgotPassword();return false" style="color:#f5c451;font-size:13px">Forgot Password?</a></p>
+  <p class="notice">Email verification may be required when creating a new account. Use an email address you can access.</p>
+ </div>
 </section>
 
-<section id="games" class="page">
-<h2 class="heading">🎮 All Games</h2>
-<p style="color:#aaa">Explore our virtual arcade games.</p>
-<div class="games" id="gameList"></div>
+<!-- HOME -->
+<section id="homePage" class="hidden">
+ <div class="hero">
+  <h1>IND 99 CLUB</h1>
+  <p>Welcome to your gaming club!</p>
+  <p class="muted">Enjoy free games and collect virtual points.</p>
+  <button onclick="showPage('gamesPage')">Explore Games</button>
+ </div>
+ <div class="card">
+  <h3>⭐ Your Points</h3>
+  <div class="bigscore" id="homePoints">0</div>
+  <p class="muted">Virtual points only. No cash value.</p>
+ </div>
+ <h2>Popular Games</h2>
+ <div class="grid">
+  <div class="game"><div class="emoji">✈️</div><b>Aviator</b><p>Coming soon</p></div>
+  <div class="game"><div class="emoji">🎰</div><b>Golden Slots</b><p>Coming soon</p></div>
+  <div class="game"><div class="emoji">🎣</div><b>Fishing Arcade</b><p>Coming soon</p></div>
+  <div class="game"><div class="emoji">🃏</div><b>Card Club</b><p>Coming soon</p></div>
+ </div>
 </section>
 
-<section id="rewards" class="page">
-<h2 class="heading">🎁 Daily Rewards</h2>
-<div class="reward">
-<div><b>Daily Virtual Bonus</b><p>Collect 100 virtual coins</p></div>
-<button class="play" onclick="bonus()">CLAIM</button>
-</div>
+<!-- GAMES -->
+<section id="gamesPage" class="hidden">
+ <h2>🎮 Games Zone</h2>
+ <div class="card">
+  <div class="emoji">⚡</div>
+  <h3>Tap Rush</h3>
+  <p class="muted">Tap the button as many times as possible in 10 seconds. Earn local practice points.</p>
+  <div class="center">
+   <div class="bigscore" id="tapScore">0</div>
+   <p id="tapTimer" class="muted">Ready to play?</p>
+   <button id="tapButton" onclick="tapGame()" disabled>Tap!</button>
+   <br><br>
+   <button class="secondary" onclick="startTapGame()">Start Game</button>
+  </div>
+ </div>
+ <div class="grid">
+  <div class="game"><div class="emoji">✈️</div><b>Aviator</b><p>Coming soon</p></div>
+  <div class="game"><div class="emoji">🎣</div><b>Fishing</b><p>Coming soon</p></div>
+  <div class="game"><div class="emoji">🃏</div><b>Cards</b><p>Coming soon</p></div>
+  <div class="game"><div class="emoji">🏆</div><b>Arcade</b><p>Coming soon</p></div>
+ </div>
 </section>
 
-<section id="profile" class="page">
-<h2 class="heading">👤 My Profile</h2>
-<div class="reward"><b>Guest Player</b><span>⭐ Level 1</span></div>
-<div class="reward"><b>Virtual Coins</b><span id="profileCoins">1000</span></div>
+<!-- REWARDS -->
+<section id="rewardsPage" class="hidden">
+ <h2>🎁 Rewards Center</h2>
+ <div class="card">
+  <h3>Daily Free Points</h3>
+  <p class="muted">Claim 25 virtual points once per day on this device.</p>
+  <button id="claimButton" onclick="claimReward()">Claim 25 Points</button>
+  <p class="notice">Points are stored locally on this device and are not redeemable for money.</p>
+ </div>
+ <div class="card">
+  <h3>Your Balance</h3>
+  <div class="bigscore" id="rewardPoints">0</div>
+  <p class="muted">Virtual points only</p>
+ </div>
+</section>
+
+<!-- PROFILE -->
+<section id="profilePage" class="hidden">
+ <h2>👤 My Profile</h2>
+ <div class="card">
+  <h3>Account Details</h3>
+  <p class="muted">Email address</p>
+  <b id="profileEmail">Not logged in</b>
+  <hr style="border-color:#393020;margin:18px 0">
+  <p class="muted">Your virtual points</p>
+  <div class="bigscore" id="profilePoints">0</div>
+  <button class="secondary" onclick="logout()">Logout</button>
+ </div>
+ <div class="card">
+  <h3>About IND 99 CLUB</h3>
+  <p class="muted">A free social gaming experience. Virtual points have no cash value and cannot be withdrawn.</p>
+ </div>
 </section>
 </main>
 
-<nav class="bottom">
-<button class="active" onclick="showPage('home',this)"><span>⌂</span>Home</button>
-<button onclick="showPage('games',this)"><span>🎮</span>Games</button>
-<button onclick="showPage('rewards',this)"><span>🎁</span>Rewards</button>
-<button onclick="showPage('profile',this)"><span>👤</span>Profile</button>
+<nav id="bottomNav" class="hidden">
+ <button class="active" onclick="navigate('homePage',this)">🏠<br>Home</button>
+ <button onclick="navigate('gamesPage',this)">🎮<br>Games</button>
+ <button onclick="navigate('rewardsPage',this)">🎁<br>Rewards</button>
+ <button onclick="navigate('profilePage',this)">👤<br>Profile</button>
 </nav>
 
 <script>
-let coins=1000,claimed=false;
-function showPage(id,btn){
-document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
-document.getElementById(id).classList.add('active');
-document.querySelectorAll('.bottom button').forEach(b=>b.classList.remove('active'));
-btn.classList.add('active');
-window.scrollTo(0,0);
+const SUPABASE_URL = "https://xjsqkhppfputorfrgkuj.supabase.co";
+const SUPABASE_KEY = "sb_publishable_UuS_03D1wn69KXn9hGy1BQ_i67YwsxW";
+
+const db = window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+
+let isSignup = false;
+let currentUser = null;
+let points = Number(localStorage.getItem("ind99_points") || 0);
+let tapCount = 0;
+let tapInterval = null;
+let tapTime = 10;
+
+function message(text,type="success"){
+ const el=document.getElementById("message");
+ el.textContent=text;
+ el.className=type;
+ el.style.display="block";
+ window.scrollTo({top:0,behavior:"smooth"});
 }
-function update(){
-document.getElementById('coins').textContent=coins;
-document.getElementById('profileCoins').textContent=coins;
+function clearMessage(){
+ const el=document.getElementById("message");
+ el.style.display="none";
+ el.className="";
 }
-function bonus(){
-if(claimed){alert('Reward already collected!');return;}
-coins+=100;claimed=true;update();
-alert('100 virtual coins added!');
+function savePoints(){
+ points=Math.max(0,points);
+ localStorage.setItem("ind99_points",String(points));
+ updatePoints();
 }
-function openGame(name){alert(name+' virtual game coming soon!');}
-const names=[['✈️','AVIATOR','aviator'],['🎰','GOLDEN SLOTS','slots'],['🐠','FISHING','fishing'],['🃏','CASINO CARDS','casino'],['🎮','ARCADE','arcade'],['♠️','CARD CLUB','cards']];
-document.getElementById('gameList').innerHTML=names.map(g=>
-`<div class="poster ${g[2]}"><div class="poster-content"><div class="art">${g[0]}</div><h3>${g[1]}</h3><p>VIRTUAL GAME</p><button class="play" onclick="openGame('${g[1]}')">PLAY NOW</button></div></div>`
-).join('');
+function updatePoints(){
+ ["headerPoints"].forEach(id=>{
+  document.getElementById(id).textContent="⭐ "+points+" Points";
+ });
+ ["homePoints","rewardPoints","profilePoints"].forEach(id=>{
+  document.getElementById(id).textContent=points;
+ });
+}
+function toggleAuth(){
+ isSignup=!isSignup;
+ document.getElementById("authTitle").textContent=isSignup?"Create Account":"Login";
+ document.getElementById("authButton").textContent=isSignup?"Sign Up":"Login";
+ document.getElementById("switchText").innerHTML=isSignup?
+ 'Already registered? <a href="#" onclick="toggleAuth();return false" style="color:#f5c451">Login</a>':
+ 'New here? <a href="#" onclick="toggleAuth();return false" style="color:#f5c451">Create account</a>';
+ clearMessage();
+}
+async function authenticate(){
+ clearMessage();
+ const email=document.getElementById("email").value.trim();
+ const password=document.getElementById("password").value;
+ if(!email||!password){
+  message("Please enter your email and password.","error");return;
+ }
+ if(password.length<6){
+  message("Password must be at least 6 characters.","error");return;
+ }
+ const btn=document.getElementById("authButton");
+ btn.disabled=true;
+ btn.textContent="Please wait...";
+ try{
+  let result;
+  if(isSignup){
+   result=await db.auth.signUp({
+    email,password,
+    options:{emailRedirectTo:location.origin+location.pathname}
+   });
+   if(result.error) throw result.error;
+   if(result.data.session){
+    currentUser=result.data.user;
+    enterApp();
+   }else{
+    message("Account created! Check your email and click the verification link, then login.");
+   }
+  }else{
+   result=await db.auth.signInWithPassword({email,password});
+   if(result.error) throw result.error;
+   currentUser=result.data.user;
+   enterApp();
+  }
+ }catch(e){
+  message(e.message||"Authentication failed.","error");
+ }finally{
+  btn.disabled=false;
+  btn.textContent=isSignup?"Sign Up":"Login";
+ }
+}
+async function forgotPassword(){
+ clearMessage();
+ const email=document.getElementById("email").value.trim();
+ if(!email){message("Enter your email address first.","error");return;}
+ try{
+  const {error}=await db.auth.resetPasswordForEmail(email,{
+   redirectTo:location.origin+location.pathname
+  });
+  if(error)throw error;
+  message("Password reset link sent. Check your email.");
+ }catch(e){message(e.message,"error");}
+}
+function enterApp(){
+ document.getElementById("authPage").classList.add("hidden");
+ document.getElementById("bottomNav").classList.remove("hidden");
+ document.getElementById("profileEmail").textContent=currentUser.email||"";
+ updatePoints();
+ showPage("homePage");
+ clearMessage();
+}
+function showPage(page){
+ ["homePage","gamesPage","rewardsPage","profilePage"].forEach(id=>{
+  document.getElementById(id).classList.toggle("hidden",id!==page);
+ });
+}
+function navigate(page,btn){
+ showPage(page);
+ document.querySelectorAll("nav button").forEach(b=>b.classList.remove("active"));
+ btn.classList.add("active");
+ clearMessage();
+}
+async function logout(){
+ const {error}=await db.auth.signOut();
+ if(error){message(error.message,"error");return;}
+ currentUser=null;
+ document.getElementById("bottomNav").classList.add("hidden");
+ document.getElementById("authPage").classList.remove("hidden");
+ showPage("homePage");
+ message("You have been logged out.");
+}
+function claimReward(){
+ const today=new Date().toISOString().slice(0,10);
+ if(localStorage.getItem("ind99_last_claim")===today){
+  message("You have already claimed today's reward.","error");return;
+ }
+ localStorage.setItem("ind99_last_claim",today);
+ points+=25;
+ savePoints();
+ message("25 virtual points added!");
+ document.getElementById("claimButton").disabled=true;
+ document.getElementById("claimButton").textContent="Claimed Today";
+}
+function refreshClaim(){
+ const today=new Date().toISOString().slice(0,10);
+ const claimed=localStorage.getItem("ind99_last_claim")===today;
+ document.getElementById("claimButton").disabled=claimed;
+ document.getElementById("claimButton").textContent=claimed?"Claimed Today":"Claim 25 Points";
+}
+function startTapGame(){
+ clearInterval(tapInterval);
+ tapCount=0;
+ tapTime=10;
+ document.getElementById("tapScore").textContent="0";
+ document.getElementById("tapTimer").textContent="Time: 10 seconds";
+ document.getElementById("tapButton").disabled=false;
+ document.querySelector("#gamesPage .secondary").disabled=true;
+ tapInterval=setInterval(()=>{
+  tapTime--;
+  document.getElementById("tapTimer").textContent="Time: "+tapTime+" seconds";
+  if(tapTime<=0){
+   clearInterval(tapInterval);
+   document.getElementById("tapButton").disabled=true;
+   document.querySelector("#gamesPage .secondary").disabled=false;
+   points+=tapCount;
+   savePoints();
+   document.getElementById("tapTimer").textContent="Finished! You scored "+tapCount+" taps.";
+  }
+ },1000);
+}
+function tapGame(){
+ if(tapTime<=0)return;
+ tapCount++;
+ document.getElementById("tapScore").textContent=tapCount;
+}
+async function init(){
+ updatePoints();
+ refreshClaim();
+ const {data,error}=await db.auth.getSession();
+ if(error){message(error.message,"error");return;}
+ if(data.session){
+  currentUser=data.session.user;
+  enterApp();
+ }
+ db.auth.onAuthStateChange((event,session)=>{
+  if(event==="PASSWORD_RECOVERY"){
+   message("You can now update your password from your account recovery flow.");
+  }
+ });
+}
+init();
 </script>
 </body>
 </html>
