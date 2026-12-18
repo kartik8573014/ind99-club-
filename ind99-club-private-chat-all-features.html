@@ -1,0 +1,1092 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<title>IND 99 CLUB</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+// Friends & Follow: all relationship changes are validated by Supabase RPCs.
+function socialCard(user, actionHtml=""){
+ const avatar=(user.avatar_url&&/^https:\/\//i.test(user.avatar_url))
+  ? '<img src="'+escapeHTML(user.avatar_url)+'" alt="Profile photo" style="width:44px;height:44px;border-radius:50%;object-fit:cover;border:2px solid #d6b45c">'
+  : '<div class="iconbox">👤</div>';
+ return '<div class="listrow" style="align-items:center">'+avatar+'<div class="grow"><b>'+escapeHTML(user.username||"Player")+'</b><div class="muted">ID: '+escapeHTML(user.public_user_id)+'</div></div>'+actionHtml+'</div>';
+}
+async function searchPublicUser(){
+ const raw=document.getElementById("friendSearch").value.trim();
+ const box=document.getElementById("friendSearchResult");
+ if(!/^\d{1,12}$/.test(raw)){box.textContent="Valid Numeric ID enter karo.";return;}
+ box.textContent="Searching...";
+ try{
+  const {data,error}=await db.rpc("find_public_user",{p_public_user_id:Number(raw)});
+  if(error)throw error;
+  if(!data||!data.found){box.textContent="No user found with this ID.";return;}
+  if(data.user.public_user_id===profile.public_user_id){box.textContent="Ye tumhari apni ID hai.";return;}
+  const u=data.user;
+  box.innerHTML=socialCard(u,
+   '<button onclick="sendFriendRequest('+Number(u.public_user_id)+')">Add Friend</button> '+
+   '<button class="secondary" onclick="followPublicUser('+Number(u.public_user_id)+')">Follow</button> '+
+   '<button class="secondary" onclick="blockPublicUser('+Number(u.public_user_id)+')">Block</button>');
+ }catch(e){box.textContent=e.message||"Search failed.";}
+}
+async function sendFriendRequest(id){
+ try{const {data,error}=await db.rpc("send_friend_request_by_number",{p_target_number:id});if(error)throw error;message(data&&data.message?data.message:"Friend request sent.");await loadSocialData();}
+ catch(e){message(e.message||"Could not send request.","error");}
+}
+async function respondFriendRequest(requestId,accept){
+ try{const {data,error}=await db.rpc("respond_friend_request",{p_request_id:requestId,p_accept:accept});if(error)throw error;message(data&&data.message?data.message:(accept?"Request accepted.":"Request declined."));await loadSocialData();}
+ catch(e){message(e.message||"Could not update request.","error");}
+}
+async function followPublicUser(id){
+ try{const {data,error}=await db.rpc("toggle_follow_by_number",{p_target_number:id});if(error)throw error;message(data&&data.following?"Following user.":"Unfollowed user.");await loadSocialData();}
+ catch(e){message(e.message||"Follow action failed.","error");}
+}
+async function blockPublicUser(id){
+ if(!confirm("Is user ko block karna hai?"))return;
+ try{const {data,error}=await db.rpc("block_user_by_number",{p_target_number:id});if(error)throw error;message("User blocked.");await loadSocialData();}
+ catch(e){message(e.message||"Block failed.","error");}
+}
+
+async function unfriendPublicUser(publicId){
+ if(!confirm("Kya aap is user ko friend list se remove karna chahte hain?"))return;
+ try{
+  const {data,error}=await db.rpc("unfriend_user_by_number",{p_target_number:Number(publicId)});
+  if(error)throw error;
+  message("User friend list se remove ho gaya.");
+  await loadSocialData();
+ }catch(e){message(e.message||"Unfriend nahi ho paya. Supabase SQL update check karein.","error");}
+}
+function copyPublicUserId(){const id=document.getElementById("publicProfileNumber").textContent;navigator.clipboard?.writeText(String(id)).then(()=>message("User ID copied!")).catch(()=>message("ID ko manually copy karein."));}
+function switchPublicTab(tab){
+  ["moment","profile","honor","relation"].forEach(t=>{
+   document.getElementById("public"+t[0].toUpperCase()+t.slice(1)+"Panel").classList.toggle("hidden",t!==tab);
+   const b=document.getElementById("publicTab"+t[0].toUpperCase()+t.slice(1));b.className=t===tab?"":"secondary";
+  });
+ }
+async function openPublicProfile(publicId){
+ if(!db||!currentUser)return;
+ showPage("publicProfilePage");
+ document.getElementById("publicProfileName").textContent="Loading...";
+ document.getElementById("publicProfileNumber").textContent=publicId;
+ document.getElementById("publicProfileActions").innerHTML="";
+ try{
+  const {data,error}=await db.rpc("get_public_profile_by_number",{p_public_user_id:Number(publicId)});
+  if(error)throw error;
+  if(!data||!data.found)throw new Error("Member nahi mila.");
+  const u=data.user;
+  await db.rpc("record_profile_visit",{p_target_number:Number(publicId)});
+  document.getElementById("publicProfileName").textContent=u.username||"Player";
+  document.getElementById("publicProfileNumber").textContent=u.public_user_id;
+  document.getElementById("publicProfileAvatar").src=u.avatar_url||"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='50' fill='%23eee'/%3E%3Ctext x='50' y='65' text-anchor='middle' font-size='55' fill='%23999'%3E%3F%3C/text%3E%3C/svg%3E";
+  document.getElementById("publicBio").textContent=u.bio||u.about_me||"Not added";
+  document.getElementById("publicCountry").textContent=u.country||"Not added";
+  document.getElementById("publicJoined").textContent=u.created_at?new Date(u.created_at).toLocaleDateString():"—";
+  document.getElementById("publicRelationDetails").textContent=(u.friends_count||0)+" Friends • "+(u.following_count||0)+" Following • "+(u.fans_count||0)+" Fans";
+  switchPublicTab("moment");
+  document.getElementById("publicFriendsCount").textContent=u.friends_count||0;
+  document.getElementById("publicFollowingCount").textContent=u.following_count||0;
+  document.getElementById("publicFansCount").textContent=u.fans_count||0;
+  document.getElementById("publicVisitorsCount").textContent=u.visitors_count||0;
+  const {data:sd,error:se}=await db.rpc("get_my_social_data");if(se)throw se;
+  const rel=relationshipFor(u,sd||{});
+  const friend=rel.friend?'<span class="pill">✓ Friend</span>':rel.incoming?'<button onclick="respondFriendRequest('+Number(rel.requestId)+',true).then(()=>openPublicProfile('+Number(publicId)+'))">Accept Request</button>':rel.outgoing?'<span class="pill">Request Sent</span>':'<button onclick="sendFriendRequest('+Number(publicId)+').then(()=>openPublicProfile('+Number(publicId)+'))">Add Friend</button>';
+  const follow=rel.following?'<button class="secondary" onclick="followPublicUser('+Number(publicId)+').then(()=>openPublicProfile('+Number(publicId)+'))">Unfollow</button>':'<button class="secondary" onclick="followPublicUser('+Number(publicId)+').then(()=>openPublicProfile('+Number(publicId)+'))">Follow</button>';
+  const unfriend=rel.friend?'<button class="secondary" onclick="unfriendPublicUser('+Number(publicId)+').then(()=>openPublicProfile('+Number(publicId)+'))">Unfriend</button>':'';
+  document.getElementById("publicProfileActions").innerHTML=friend+follow+unfriend;
+ }catch(e){document.getElementById("publicProfileName").textContent="Profile load error";message(e.message||"Profile load nahi hui.","error");}
+}
+
+
+function openCurrentMemberList_friends(){openCurrentMemberList("friends");}
+function openCurrentMemberList_following(){openCurrentMemberList("following");}
+function openCurrentMemberList_fans(){openCurrentMemberList("fans");}
+function openCurrentMemberList_visitors(){openCurrentMemberList("visitors");}
+function openCurrentMemberList(kind){const id=Number(document.getElementById("publicProfileNumber").textContent);if(id)openMemberList(id,kind);}
+function openSocialList(kind){
+ const d=window.ind99SocialCache||{};
+ const map={friends:{title:"👥 Friends List",items:d.friends||[]},following:{title:"➡️ Following List",items:d.following_list||[]},fans:{title:"⭐ Fans List",items:d.fans_list||[]}};
+ if(kind==="visitors"){loadVisitorList();return;}
+ const cfg=map[kind];if(!cfg)return;
+ document.getElementById("socialListTitle").textContent=cfg.title;
+ document.getElementById("socialListNote").textContent="Member name ya numeric ID par tap karke profile kholo.";
+ document.getElementById("socialListContent").innerHTML=cfg.items.length?cfg.items.map(u=>socialCard(u)).join(""):'<p class="muted">List abhi khaali hai.</p>';
+ showPage("socialListPage");
+}
+async function openMemberList(publicId,kind){
+ if(kind==="visitors"){message("Visitors list sirf VIP member ko dikhegi.");return;}
+ try{
+  const {data,error}=await db.rpc("get_member_social_list",{p_target_number:Number(publicId),p_list_type:kind});
+  if(error)throw error;
+  document.getElementById("socialListTitle").textContent=kind==="friends"?"👥 Friends List":kind==="following"?"➡️ Following List":"⭐ Fans List";
+  document.getElementById("socialListNote").textContent="Member ID par tap karke profile kholo.";
+  document.getElementById("socialListContent").innerHTML=(data||[]).length?data.map(u=>socialCard(u)).join(""):'<p class="muted">List abhi khaali hai.</p>';
+  showPage("socialListPage");
+ }catch(e){message(e.message||"List load nahi hui.","error");}
+}
+async function loadVisitorList(){
+ try{
+  const {data,error}=await db.rpc("get_profile_visitors");
+  if(error)throw error;
+  document.getElementById("socialListTitle").textContent="👀 Profile Visitors";
+  document.getElementById("socialListNote").textContent="VIP members hi apne profile visitors ki list dekh sakte hain.";
+  document.getElementById("socialListContent").innerHTML=(data?.visitors||[]).length?data.visitors.map(u=>socialCard(u)).join(""):'<p class="muted">'+(data?.message||"Abhi visitors nahi hain.")+'</p>';
+  showPage("socialListPage");
+ }catch(e){message(e.message||"Visitors list sirf active VIP ke liye hai.","error");}
+}
+
+async function loadSocialData(){
+ if(!currentUser)return;
+ try{
+  const {data,error}=await db.rpc("get_my_social_data");
+  if(error)throw error;
+  const d=data||{};
+  const counts=d.counts||{};
+  document.getElementById("profileFriendsCount").textContent=counts.friends||0;
+  document.getElementById("profileFollowingCount").textContent=counts.following||0;
+  document.getElementById("profileFansCount").textContent=counts.fans||0;
+  const {data:visitorData,error:visitorError}=await db.rpc("get_profile_visitors");
+  if(!visitorError)document.getElementById("profileVisitorsCount").textContent=visitorData?.count||0;
+  window.ind99SocialCache=d;
+  const req=d.requests||[],friends=d.friends||[],following=d.following_list||[],fans=d.fans_list||[];
+  document.getElementById("friendRequestsList").innerHTML=req.length?req.map(r=>socialCard(r.user,
+   '<button onclick="respondFriendRequest('+Number(r.request_id)+',true)">Accept</button> <button class="secondary" onclick="respondFriendRequest('+Number(r.request_id)+',false)">Reject</button>')).join(""):'<p class="muted">No pending requests.</p>';
+  document.getElementById("myFriendsList").innerHTML=friends.length?friends.map(u=>socialCard(u)).join(""):'<p class="muted">No friends yet.</p>';
+  document.getElementById("myFollowingList").innerHTML=following.length?following.map(u=>socialCard(u,'<button class="secondary" onclick="followPublicUser('+Number(u.public_user_id)+')">Unfollow</button>')).join(""):'<p class="muted">Not following anyone yet.</p>';
+  document.getElementById("myFansList").innerHTML=fans.length?fans.map(u=>socialCard(u)):'<p class="muted">No fans yet.</p>';
+ }catch(e){
+  ["friendRequestsList","myFriendsList","myFollowingList","myFansList"].forEach(id=>document.getElementById(id).textContent="Social data error: "+(e.message||"Unknown error"));
+ }
+}
+
+</script>
+<style>
+:root{--gold:#c89522;--bg:#ffffff;--panel:#ffffff;--panel2:#f7f7f7;--muted:#6f6f6f;--line:#eadfca}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#242424;font-family:Arial,sans-serif;padding-bottom:82px}
+header{position:sticky;top:0;z-index:5;padding:13px 16px;background:#fff;border-bottom:1px solid #eadfca;display:flex;justify-content:space-between;align-items:center}
+.logo{font-size:21px;font-weight:900;color:var(--gold)}.small{font-size:10px;color:#aaa;margin-top:4px;letter-spacing:1px}
+.points{color:var(--gold);font-weight:bold;font-size:12px;text-align:right}
+main{max-width:680px;margin:auto;padding:14px}h2{color:var(--gold);font-size:21px;margin:14px 0}h3{margin:7px 0 10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px;margin:12px 0}
+.hero{background:linear-gradient(135deg,#fff8e7,#ffffff 72%);border:1px solid #e5c77e;border-radius:17px;padding:21px 17px;margin:12px 0}
+.hero h1{color:var(--gold);font-size:26px;margin:0 0 8px}.muted{color:var(--muted);font-size:13px;line-height:1.5}
+button{background:var(--gold);color:#111;border:0;border-radius:9px;padding:11px 15px;font-weight:bold;cursor:pointer}
+button.secondary{background:#f5f5f5;color:#333;border:1px solid #ddd}button:disabled{opacity:.45;cursor:not-allowed}
+input,select,textarea{width:100%;padding:12px;margin:7px 0 12px;border-radius:9px;border:1px solid #51452d;background:#fff;color:#222;font-size:15px}
+label{font-size:13px;color:#ccc}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tile{background:#fff;border:1px solid #eadfca;border-radius:13px;padding:14px;text-align:center;min-height:112px}
+.tile .emoji{font-size:31px;margin-bottom:7px}.tile p{font-size:12px;color:#aaa;margin:6px 0}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid #eadfca;display:flex;justify-content:space-around;padding:8px 2px calc(8px + env(safe-area-inset-bottom));z-index:10}
+nav button{background:transparent;color:#777;padding:6px 4px;font-size:11px;min-width:16%}nav button.active{color:var(--gold)}
+.hidden{display:none!important}#message{padding:10px;border-radius:8px;margin:10px 0;font-size:13px;display:none}
+#message.error{display:block;background:#fff0f0;color:#9b2020}#message.success{display:block;background:#effaf0;color:#246b2c}
+.center{text-align:center}.bigscore{font-size:34px;color:var(--gold);font-weight:bold;margin:15px}
+.notice{font-size:11px;color:#aaa;line-height:1.5}.avatar{width:96px;height:96px;border-radius:50%;object-fit:cover;border:3px solid var(--gold);background:#292929}
+.profile-id{font-size:11px;word-break:break-all;color:#8a6418;background:#fffaf0;padding:11px;border-radius:8px}
+hr{border:0;border-top:1px solid #393020;margin:16px 0}.row{display:flex;gap:9px;align-items:center}.row>*{flex:1}
+.pill{display:inline-block;border:1px solid #6b5120;border-radius:30px;padding:5px 9px;color:var(--gold);font-size:11px;margin:3px}
+.seatgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}.seat{background:#fff;border:1px solid #eadfca;border-radius:12px;padding:13px 5px;text-align:center;font-size:12px;min-height:75px}
+.seat b{display:block;color:var(--gold);margin-top:5px}.status{font-size:10px;color:#aaa}
+.listrow{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #302818}.listrow:last-child{border:0}
+.iconbox{font-size:25px;width:40px;text-align:center}.listrow .grow{flex:1}.price{color:var(--gold);font-weight:bold}
+.gift-card{cursor:pointer;transition:transform .18s,border-color .18s}.gift-card:active{transform:scale(.96)}.gift-card.selected{border-color:var(--gold);box-shadow:0 0 14px #f5c45155}.gift-emoji{font-size:38px;display:block;animation:giftFloat 2.2s ease-in-out infinite}@keyframes giftFloat{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-5px) scale(1.06)}}a{color:var(--gold)}.telegram{display:flex;align-items:center;justify-content:center;gap:8px;background:#eef8ff;color:#17618d;border:1px solid #c5e4f7;border-radius:12px;padding:14px;text-decoration:none;font-weight:bold;margin:12px 0}
+
+.public-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:14px 0}.public-tabs button{padding:10px 4px;font-size:12px}.public-cover{margin:0 -14px 12px;border-radius:0 0 22px 22px}.public-cover .profile-userid button{padding:4px 7px;font-size:10px}
+ /* White + gold royal profile layout */
+.profile-cover{position:relative;min-height:270px;padding:24px 18px 18px;border-radius:0 0 22px 22px;overflow:hidden;color:#fff;background:linear-gradient(120deg,#8b5d20 0%,#e4bd68 45%,#6e4a21 100%);box-shadow:0 5px 18px #9a752633}
+.profile-cover:before{content:"🏰";position:absolute;right:8px;top:8px;font-size:112px;opacity:.25}
+.profile-cover:after{content:"👑";position:absolute;right:42%;top:28px;font-size:66px;opacity:.24}
+.profile-topline{position:relative;z-index:1;display:flex;justify-content:space-between;align-items:center}
+.profile-cover-main{position:relative;z-index:1;display:flex;align-items:center;gap:14px;margin-top:42px}
+.profile-cover .avatar{width:88px;height:88px;border:3px solid #fff;box-shadow:0 2px 10px #0003}
+.profile-name{font-size:20px;font-weight:800;color:#fff;text-shadow:0 1px 3px #553b18}
+.profile-userid{font-size:12px;color:#fff;margin-top:5px}
+.profile-stats{position:relative;z-index:1;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:34px;text-align:center}
+.stat-tap{cursor:pointer;padding:5px 1px;border-radius:8px}.stat-tap:active{background:#ffffff33}.profile-stats b{display:block;font-size:18px;color:#fff}.profile-stats span{font-size:11px;color:#fff}
+.profile-account-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+.profile-account{border-radius:15px;padding:15px;background:#e9f7ff;border:1px solid #d4efff;color:#253746}
+.profile-account.ruby{background:#fff0e7;border-color:#ffe0cf}
+.profile-account strong{display:block;font-size:13px;margin-bottom:8px}
+.profile-account b{font-size:18px}
+.profile-menu{display:grid;grid-template-columns:repeat(4,1fr);gap:16px 8px;padding:18px 8px}
+.profile-menu-item{text-align:center;color:#343434;font-size:12px;cursor:pointer}
+.profile-menu-item .menu-emoji{font-size:29px;display:block;margin-bottom:7px}
+.profile-links{background:#fff;border:1px solid #eee;border-radius:16px;padding:4px 16px;margin:14px 0}
+.profile-link{display:flex;align-items:center;justify-content:space-between;padding:17px 2px;border-bottom:1px solid #eee;color:#333;font-size:14px}
+.profile-link:last-child{border-bottom:0}
+.profile-edit{background:#fff;color:#8a6418;border:1px solid #f2dfb7}
+.profile-edit-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+@media(max-width:380px){.profile-menu{grid-template-columns:repeat(4,1fr);gap:13px 4px}.profile-menu-item{font-size:11px}}
+
+
+/* IND 99 CLUB immersive voice room */
+.room-stage{background:radial-gradient(circle at 50% 5%,#5b4514 0,#17130c 42%,#090909 100%);color:#f8edc8;border:1px solid #b88b2d;border-radius:22px;padding:16px;margin-top:16px;min-height:580px;box-shadow:0 12px 32px #0002;overflow:hidden}
+.room-topbar{display:flex;align-items:center;justify-content:space-between;gap:8px}.room-topbar button,.room-action{background:#2b2416;color:#f8e4a6;border:1px solid #8f6b25;border-radius:999px;padding:10px 12px}
+.room-heading{text-align:center;padding:20px 0 12px}.room-host-avatar{width:84px;height:84px;border-radius:50%;display:grid;place-items:center;margin:0 auto 9px;background:linear-gradient(145deg,#f5d77b,#91620d);color:#17120a;font-size:34px;border:4px solid #f5d77b;box-shadow:0 0 0 6px #c69a3b33}.room-host-name{font-weight:700;color:#ffdf83}.room-host-tag{font-size:11px;color:#d8c38d;margin-top:4px}
+.room-seats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:20px 0 24px}.room-seat{min-height:104px;border:1px solid #79602d;background:linear-gradient(145deg,#292216,#15120d);border-radius:18px;color:#f8e7b5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;text-align:center;padding:8px 4px}.room-seat .seat-avatar{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:#40331b;border:2px solid #bd9239;font-size:21px}.room-seat strong{font-size:12px;color:#f1d27e}.room-seat small{font-size:10px;color:#c9b98f}.room-seat.empty{border-style:dashed;background:#1b1812;color:#d6b75d}.room-seat.empty .seat-avatar{font-size:26px;color:#e4c66d;background:#332914}.room-notice{background:#08070699;border:1px solid #5d4925;border-radius:12px;padding:10px;color:#e7d7ad;font-size:12px;margin:12px 0}.room-invite{background:linear-gradient(90deg,#9a6b13,#d2a83d);color:#170f04;border:0;border-radius:14px;padding:13px;width:100%;font-weight:700}.room-controls{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:16px}.room-controls button{min-width:0;padding:12px 4px;border-radius:16px;background:#302716;color:#f7e4b2;border:1px solid #826326;font-size:12px}.room-controls button.primary{background:#c79a2e;color:#171006}.room-exit{width:100%;margin-top:10px;background:#5b211b!important;color:#fff!important;border-color:#9d4b3d!important}
+@media(max-width:390px){.room-seats{gap:7px}.room-seat{min-height:94px}.room-controls button{font-size:10px}}
+
+.message-shortcuts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:16px 2px 22px;text-align:center}
+.message-shortcut{background:transparent;border:0;color:#333;display:flex;flex-direction:column;align-items:center;gap:8px;padding:2px;font-size:12px;min-width:0}
+.shortcut-circle{width:62px;height:62px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:27px;box-shadow:0 3px 9px #00000012}
+.shortcut-circle.activity{background:linear-gradient(145deg,#f7c44b,#d99612)}.shortcut-circle.requests{background:linear-gradient(145deg,#36c9e8,#0799c9)}.shortcut-circle.family{background:linear-gradient(145deg,#9b9ff5,#565bd0)}.shortcut-circle.couple{background:linear-gradient(145deg,#ff9ab3,#e64b78)}
+.message-home-list{background:#fff;border-radius:14px;padding:0 12px}
+.message-list-row{width:100%;display:flex;align-items:center;gap:12px;text-align:left;padding:13px 2px;background:#fff;border:0;border-bottom:1px solid #eee;color:#333;min-height:82px}
+.message-list-row:last-of-type{border-bottom:0}.message-avatar{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;flex:0 0 58px;font-size:26px}
+.official-avatar{background:linear-gradient(145deg,#f8df9b,#bd8a24)}.request-avatar{background:linear-gradient(145deg,#b8eefa,#36a9d0)}
+.message-row-main{display:flex;flex:1;min-width:0;flex-direction:column;gap:6px}.message-row-main b{font-size:15px;font-weight:600}.message-row-main small{font-size:12px;color:#999;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.message-list-row time,.message-row-arrow{font-size:12px;color:#999;white-space:nowrap}.message-empty-note{padding:18px 6px;color:#aaa;font-size:12px;text-align:center}
+.message-back{margin:0 0 10px}
+@media(max-width:360px){.shortcut-circle{width:52px;height:52px;font-size:23px}.message-shortcut{font-size:10px}}
+
+/* Private friend chat - white and gold */
+.friend-chat-row{width:100%;display:flex;align-items:center;gap:11px;padding:12px 4px;border:0;border-bottom:1px solid #eee;background:#fff;text-align:left;color:#292929}
+.friend-chat-row img,.friend-chat-avatar{width:48px;height:48px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:#f8edcf;border:2px solid #e3c36d;flex:0 0 48px}
+.friend-chat-meta{flex:1;min-width:0}.friend-chat-meta b{display:block}.friend-chat-meta small{display:block;color:#888;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px}
+#privateChatMessages{display:flex;flex-direction:column;gap:9px;max-height:55vh;overflow:auto;padding:12px 2px}
+.chat-bubble{max-width:82%;padding:10px 12px;border-radius:15px;white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f3f3;align-self:flex-start}
+.chat-bubble.mine{background:#fff1c9;border:1px solid #ecd28a;align-self:flex-end}
+.chat-bubble time{display:block;font-size:10px;color:#888;margin-top:5px;text-align:right}
+.chat-compose{display:flex;gap:8px;align-items:flex-end}.chat-compose textarea{flex:1;min-height:44px;max-height:110px;resize:vertical}.chat-photo{max-width:190px;max-height:220px;border-radius:10px;display:block;margin-top:4px}.chat-presence{font-size:11px;color:#888;display:block;margin-top:3px}.unread-badge{background:#c99a25;color:white;border-radius:12px;padding:2px 7px;font-size:11px;font-weight:700}.chat-tools{display:flex;gap:7px;align-items:center;margin-top:8px}.chat-tools button{white-space:nowrap}.chat-notice{position:sticky;bottom:6px;background:#fff8df;border:1px solid #e6cc83;padding:8px;border-radius:9px;font-size:12px;display:none}
+
+</style>
+</head>
+<body>
+<header>
+ <div><div class="logo">👑 IND 99 CLUB</div><div class="small">PLAY • ENJOY • CONNECT</div></div>
+ <div class="points" id="headerPoints">⭐ 0 Points</div>
+</header>
+<main>
+<div id="message"></div>
+
+<section id="authPage">
+ <div class="hero"><h1>Welcome to IND 99 CLUB</h1><p class="muted">Voice rooms, friends, games and gifts — all in one club.</p></div>
+ <div class="card">
+  <h2 id="authTitle">Login</h2>
+  <label>Email address</label><input id="email" type="email" placeholder="Enter your email" autocomplete="email">
+  <label>Password</label><input id="password" type="password" placeholder="Enter password" autocomplete="current-password">
+  <button id="authButton" style="width:100%" onclick="authenticate()">Login</button>
+  <p class="muted center" id="switchText">New here? <a href="#" onclick="toggleAuth();return false">Create account</a></p>
+  <p class="center"><a href="#" onclick="forgotPassword();return false">Forgot Password?</a></p>
+  <p class="notice">Email verification may be required. Keep your password private.</p>
+ </div>
+</section>
+
+<section id="homePage" class="hidden">
+ <div class="card home-search-card">
+  <h2>🔎 Search Members</h2>
+  <p class="muted">Numeric User ID se kisi member ko search karo.</p>
+  <div class="row"><input id="homeUserSearch" inputmode="numeric" pattern="[0-9]*" placeholder="Enter Numeric User ID" aria-label="Search member by numeric user ID"><button onclick="searchHomeMember()">Search</button></div>
+  <div id="homeSearchResult" class="muted" style="margin-top:12px">Search result yahan dikhega.</div>
+ </div>
+ <div class="hero"><h1>Welcome to IND 99 CLUB 👑</h1><p>Connect with friends, join voice rooms and enjoy arcade games.</p>
+ <div><span class="pill">12-seat rooms planned</span><span class="pill">Black + Gold</span></div>
+ <button onclick="navigateTo('roomsPage',1)">Explore Voice Rooms</button></div>
+ <div class="grid">
+  <div class="tile"><div class="emoji">⭐</div><b id="homePoints">0 Points</b><p>Your demo points balance</p></div>
+  <div class="tile"><div class="emoji">👥</div><b>Voice Rooms</b><p>Public & private room UI</p></div>
+  <div class="tile"><div class="emoji">🎮</div><b>Arcade Games</b><p>Free-play prototypes</p></div>
+  <div class="tile" onclick="showPage('giftsPage');loadGiftCatalog()"><div class="emoji">🎁</div><b>Digital Gifts</b><p>100+ gifts catalogue</p></div>
+ </div>
+ <a class="telegram" href="https://t.me/+2zuYErYb5q4wZTVl" target="_blank" rel="noopener">✈️ Join Official Telegram Channel</a>
+ <h2>Popular Sections</h2>
+ <div class="grid">
+  <div class="tile" onclick="navigateTo('gamesPage',2)"><div class="emoji">✈️</div><b>Aviator-style Arcade</b><p>Free score challenge</p></div>
+  <div class="tile" onclick="navigateTo('walletPage',4)"><div class="emoji">🪙</div><b>Wallet</b><p>Demo balance and packages</p></div>
+ </div>
+</section>
+
+<section id="roomsPage" class="hidden">
+ <h2>🎙️ Voice Rooms</h2>
+ <p class="notice">Room membership and 12-seat allocation are connected to Supabase. Live voice audio will need a separate audio service.</p>
+ <div class="card">
+  <h3>➕ Create a Room</h3>
+  <input id="newRoomName" maxlength="40" placeholder="Room name (3–40 characters)">
+  <label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input id="newRoomPrivate" type="checkbox" style="width:auto"> Private room (invite code)</label>
+  <button onclick="createVoiceRoom()">Create Room</button>
+  <p id="createdRoomCode" class="muted"></p>
+ </div>
+ <div class="row" style="justify-content:space-between;align-items:center"><h3>🌟 Public Rooms</h3><button class="secondary" onclick="loadVoiceRooms()">↻ Refresh</button></div>
+ <div id="voiceRoomList"><p class="muted">Rooms load after login.</p></div>
+ <div class="card">
+  <h3>🔐 Join Private Room</h3>
+  <input id="privateRoomId" placeholder="Private Room ID (UUID)">
+  <input id="privateInviteCode" placeholder="Invite code">
+  <button onclick="joinPrivateVoiceRoom()">Join Private Room</button>
+ </div>
+ <div id="roomDetail" class="room-stage hidden">
+  <div class="room-topbar"><button onclick="leaveVoiceRoom()">‹ Back</button><span style="font-weight:700;color:#f3d47c">IND 99 CLUB</span><div><button onclick="inviteRoomFriends()" aria-label="Invite">♧</button> <button onclick="shareVoiceRoom()" aria-label="Share">↗</button></div></div>
+  <div class="room-heading"><div style="font-size:12px;color:#d8c38d">LIVE VOICE ROOM</div><h2 id="roomTitle" style="color:#f6d77e;margin:7px 0">Room</h2><p id="roomMeta" class="muted" style="color:#d9c99e"></p><div class="room-host-avatar">👑</div><div class="room-host-name" id="roomHostName">Room Host</div><div class="room-host-tag">HOST · IND 99 CLUB</div></div>
+  <div class="room-seats" id="seats"></div>
+  <p id="mySeatStatus" class="room-notice">Seat status</p>
+  <button class="room-invite" onclick="inviteRoomFriends()">＋ Invite Friends to Room</button>
+  <div class="room-controls"><button onclick="toggleRoomSpeaker()" id="roomSpeakerButton">🔊<br>Speaker</button><button id="roomMicButton" onclick="toggleRoomMic()">🎤<br>Unmute</button><button id="roomHandButton" onclick="toggleRoomHand()">✋<br>Raise Hand</button><button onclick="navigateTo('giftsPage',5)" class="primary">🎁<br>Gifts</button></div>
+  <div class="room-controls" style="grid-template-columns:repeat(2,1fr)"><button onclick="roomChatNotice()">💬 Room Chat</button><button onclick="inviteRoomFriends()">👥 Members / Invite</button></div>
+  <button class="room-action room-exit" onclick="leaveVoiceRoom()">⏻ Leave Room</button>
+ </div>
+</section>
+
+<section id="gamesPage" class="hidden">
+ <h2>🎮 Games Zone</h2>
+ <p class="notice">Games here are free-play skill/score demos. No coin wagering, cash prizes or cash-out.</p>
+ <div class="card center"><div class="emoji">⚡</div><h3>Tap Rush</h3><p class="muted">Tap as many times as possible in 10 seconds.</p><div class="bigscore" id="tapScore">0</div><p id="tapTimer" class="muted">Ready to play?</p><button id="tapButton" onclick="tapGame()" disabled>Tap!</button><br><br><button class="secondary" id="startButton" onclick="startTapGame()">Start Game</button></div>
+ <div class="grid">
+  <div class="tile"><div class="emoji">✈️</div><b>Aviator-style</b><p>Multiplier timing simulator; score only, no stake.</p><button class="secondary" onclick="startAviator()">Play Demo</button></div>
+  <div class="tile"><div class="emoji">🔢</div><b>Big Small</b><p>Free number prediction practice.</p><button class="secondary" onclick="playBigSmall()">Play Demo</button></div>
+  <div class="tile"><div class="emoji">🧠</div><b>Greedy Challenge</b><p>Collect points in a simple decision game.</p><button class="secondary" onclick="playGreedy()">Play Demo</button></div>
+  <div class="tile"><div class="emoji">🃏</div><b>Memory Cards</b><p>Coming soon.</p><button class="secondary" onclick="demoAction('Memory Cards will be added in the next build.')">View</button></div>
+ </div>
+ <div class="card" id="gameResult"><b>Game result</b><p class="muted">Choose a game to start.</p></div>
+</section>
+
+<section id="rewardsPage" class="hidden">
+ <h2>🎁 Rewards Center</h2>
+ <div class="card"><h3>Daily Free Points</h3><p class="muted">Claim 25 demo points once per day on this device.</p><button id="claimButton" onclick="claimReward()">Claim 25 Points</button><p class="notice">Demo points are not money, cannot be transferred and have no cash value.</p></div>
+ <div class="card"><h3>Your Demo Points</h3><div class="bigscore" id="rewardPoints">0</div></div>
+</section>
+
+<section id="walletPage" class="hidden">
+ <h2>🪙 Wallet & Recharge Preview</h2>
+ <div class="card center">
+  <p class="muted">Your secure non-cash coin balance</p>
+  <div class="bigscore" id="coinBalance">—</div>
+  <span class="pill">Digital coins • No cash value • No withdrawal</span>
+  <button onclick="loadCoinWallet()">Refresh Balance</button>
+ </div>
+ <div class="card">
+  <h3>🎯 Daily Free Bonus</h3>
+  <p class="muted">Claim 25 non-cash coins once per day (UTC).</p>
+  <button id="coinBonusButton" onclick="claimCoinBonus()">Claim 25 Coins</button>
+ </div>
+ <div class="card">
+  <h3>📜 Coin Transaction History</h3>
+  <div id="coinHistory"><p class="muted">Loading history...</p></div>
+ </div>
+ <p class="notice">Coins are for in-app digital features only. They cannot be transferred as currency, redeemed, withdrawn or used for betting.</p>
+ <div class="card">
+  <h3>Recharge</h3>
+  <p class="muted">Paid recharge is not connected. These are design previews only.</p>
+  <div id="packages"></div>
+  <button class="secondary" onclick="demoAction('Payments are not enabled.')">Payment setup: Not connected</button>
+ </div>
+</section>
+
+<section id="giftsPage" class="hidden">
+ <h2>🎁 Digital Gifts</h2>
+ <p class="muted">100+ emoji and animated-style gifts. Digital expressions only; no cash value.</p>
+ <div class="card">
+  <label>Search gifts</label><input id="giftSearch" placeholder="Search gift name or category" oninput="filterGiftCatalog()">
+  <label>Category</label><select id="giftCategory" onchange="filterGiftCatalog()"><option value="all">All categories</option></select>
+  <div class="muted" id="giftCatalogStatus">Loading gifts...</div>
+  <div class="grid" id="giftGrid"></div>
+ </div>
+ <div class="card">
+  <h3>Send a digital gift</h3>
+  <label>Friend's Numeric ID</label><input id="giftFriend" inputmode="numeric" placeholder="Example: 100001">
+  <label>Selected gift</label><input id="giftSelectedLabel" readonly placeholder="Choose a gift above">
+  <input id="giftChoice" type="hidden">
+  <button id="sendGiftButton" onclick="sendCoinGift()" disabled>Send Gift</button>
+  <p class="notice">Price is read from Supabase. Sender spends coins; receiver gets the gift item, not coins.</p>
+ </div>
+</section>
+
+<section id="friendsPage" class="hidden">
+ <h2>👥 Friends & Follow</h2>
+ <div class="card">
+  <h3>Find a User</h3>
+  <label>Numeric User ID</label>
+  <input id="friendSearch" inputmode="numeric" placeholder="Enter User ID, e.g. 1">
+  <button onclick="searchPublicUser()">Search</button>
+  <div id="friendSearchResult" class="muted" style="margin-top:12px">Search a member by Numeric ID.</div>
+ </div>
+ <div class="card">
+  <h3>📨 Friend Requests</h3>
+  <div id="friendRequestsList" class="muted">Loading requests...</div>
+ </div>
+ <div class="card">
+  <h3>💛 My Friends</h3>
+  <div id="myFriendsList" class="muted">Loading friends...</div>
+ </div>
+ <div class="card">
+  <h3>⭐ Following</h3>
+  <div id="myFollowingList" class="muted">Loading following...</div>
+ </div>
+ <div class="card">
+  <h3>👑 Fans</h3>
+  <div id="myFansList" class="muted">Loading fans...</div>
+ </div>
+ <p class="notice">You can block a member from their profile search result. Blocked members cannot send you friend requests or follow you.</p>
+</section>
+
+<section id="vipPage" class="hidden">
+ <h2>👑 VIP Membership</h2><div class="hero"><h1>VIP Club</h1><p>Premium profile frames, room themes and special visual effects.</p></div>
+ <div class="grid"><div class="tile"><div class="emoji">🥉</div><b>VIP Bronze</b><p>Profile frame preview</p></div><div class="tile"><div class="emoji">🥇</div><b>VIP Gold</b><p>Gold name effect preview</p></div><div class="tile"><div class="emoji">💎</div><b>VIP Diamond</b><p>Exclusive room theme preview</p></div><div class="tile"><div class="emoji">👑</div><b>VIP Royal</b><p>Special badge preview</p></div></div>
+ <p class="notice">Membership purchases are not enabled in this prototype.</p>
+</section>
+
+<section id="messagesPage" class="hidden">
+ <h2>Message</h2>
+ <div class="message-shortcuts">
+  <button class="message-shortcut" onclick="demoAction('Activity notifications feature will be added soon.')"><span class="shortcut-circle activity">🔔</span><span>Activity</span></button>
+  <button class="message-shortcut" onclick="openMessageSection('requests')"><span class="shortcut-circle requests">👥</span><span>Friend Request</span></button>
+  <button class="message-shortcut" onclick="demoAction('Family & News feature will be added soon.')"><span class="shortcut-circle family">🛡️</span><span>Family & News</span></button>
+  <button class="message-shortcut" onclick="demoAction('Couple Assistant feature will be added soon.')"><span class="shortcut-circle couple">💗</span><span>Couple Assistant</span></button>
+ </div>
+ <div id="messageHomeList" class="message-home-list">
+  <button class="message-list-row" onclick="openMessageSection('official')">
+   <span class="message-avatar official-avatar">👑</span>
+   <span class="message-row-main"><b>IND 99 CLUB Official</b><small id="officialPreview">Official announcements from the app team</small></span>
+   <time id="officialTime"></time>
+  </button>
+  <button class="message-list-row" onclick="openMessageSection('requests')">
+   <span class="message-avatar request-avatar">👥</span>
+   <span class="message-row-main"><b>Friend Requests</b><small>Incoming and sent friend requests</small></span>
+   <span class="message-row-arrow">›</span>
+  </button>
+  <div class="message-friends-block"><div style="font-weight:700;padding:14px 2px 5px">💬 Friends Chats <span id="allUnreadCount" class="unread-badge" style="display:none">0</span></div><div id="privateFriendList"><p class="muted">Accepted friends yahan dikhenge.</p></div></div>
+ </div>
+ <div id="messageDetailView" class="hidden">
+  <button class="secondary message-back" onclick="backToMessageList()">‹ Back to Messages</button>
+  <div id="officialMessages">
+   <div class="card">
+    <h3>👑 IND 99 CLUB Official</h3>
+    <p class="muted">Official announcements from the app team. This is a one-way channel; members cannot reply here.</p>
+    <div id="officialMessageList" class="muted">Loading official messages...</div>
+   </div>
+   <div id="officialComposer" class="card hidden">
+    <h3>📢 Send announcement to all users</h3>
+    <label>Message title</label><input id="announcementTitle" maxlength="100" placeholder="Announcement title">
+    <label>Message</label><textarea id="announcementBody" maxlength="2000" rows="4" placeholder="Write an official message for every user..."></textarea>
+    <button onclick="sendOfficialAnnouncement()">Send to all users</button>
+    <p class="notice">Only approved app admins can send announcements. Users cannot reply to official messages.</p>
+   </div>
+  </div>
+  <div id="friendRequestMessages" class="hidden">
+   <div class="card"><h3>📨 Incoming Friend Requests</h3><div id="messageFriendRequests" class="muted">Loading requests...</div></div>
+   <div class="card"><h3>📤 Sent Requests</h3><div id="sentFriendRequests" class="muted">Sent request list will appear here.</div></div>
+  </div>
+  <div id="privateChatView" class="hidden">
+   <div class="card" style="padding:12px">
+    <div style="display:flex;align-items:center;gap:10px;border-bottom:1px solid #eee;padding-bottom:10px">
+     <button class="secondary" onclick="backToFriendChats()">‹</button>
+     <img id="privateChatAvatar" class="friend-chat-avatar" alt="Friend" src="" style="display:none">
+     <div id="privateChatAvatarFallback" class="friend-chat-avatar">👤</div>
+     <div style="flex:1"><b id="privateChatName">Friend</b><small id="privateChatUserId" class="muted"></small><small id="privateChatPresence" class="chat-presence">Status loading...</small></div>
+    </div>
+    <div id="privateChatMessages"><p class="muted">Messages load honge...</p></div>
+    <div class="chat-compose"><textarea id="privateChatInput" maxlength="3000" rows="1" placeholder="Message likhein..."></textarea><button id="privateChatSend" onclick="sendPrivateChatMessage()">Send</button></div><div class="chat-tools"><label class="secondary" style="padding:9px 12px;border:1px solid #ddd;border-radius:8px;cursor:pointer">📷 Photo<input id="privateChatPhoto" type="file" accept="image/jpeg,image/png,image/webp" hidden onchange="sendPrivateChatPhoto(event)"></label><button class="secondary" onclick="loadPrivateChatMessages()">↻ Refresh</button></div><div id="chatInAppNotice" class="chat-notice"></div>
+    <p class="notice">Private chat sirf accepted friends ke liye hai.</p>
+   </div>
+  </div>
+ </div>
+</section>
+<section id="socialListPage" class="hidden">
+ <h2 id="socialListTitle">👥 Members</h2>
+ <p class="muted" id="socialListNote">Tap a numeric User ID or member name to open profile.</p>
+ <div class="card" id="socialListContent">Loading...</div>
+ <button class="secondary" onclick="showPage('profilePage')">← Back to Profile</button>
+</section>
+<section id="publicProfilePage" class="hidden">
+ <div class="profile-cover public-cover">
+  <div class="profile-topline"><button class="profile-edit" onclick="showPage('friendsPage')">← Back</button><span>👑 IND 99 CLUB</span></div>
+  <div class="profile-cover-main">
+   <img id="publicProfileAvatar" class="avatar" alt="Member profile photo" src="">
+   <div><div class="profile-name" id="publicProfileName">Member</div><div class="profile-userid">ID: <span id="publicProfileNumber"></span> <button class="profile-edit" onclick="copyPublicUserId()">Copy</button></div></div>
+  </div>
+  <div class="profile-stats">
+   <div class="stat-tap" onclick="openCurrentMemberList_friends()"><b id="publicFriendsCount">0</b><span>Friends</span></div>
+   <div class="stat-tap" onclick="openCurrentMemberList_following()"><b id="publicFollowingCount">0</b><span>Following</span></div>
+   <div class="stat-tap" onclick="openCurrentMemberList_fans()"><b id="publicFansCount">0</b><span>Fans</span></div>
+   <div class="stat-tap" onclick="openCurrentMemberList_visitors()"><b id="publicVisitorsCount">0</b><span>Visitors</span></div>
+  </div>
+ </div>
+ <div id="publicProfileActions" class="profile-edit-row"></div>
+ <div class="public-tabs">
+  <button id="publicTabMoment" onclick="switchPublicTab('moment')">Moment</button>
+  <button id="publicTabProfile" class="secondary" onclick="switchPublicTab('profile')">Profile</button>
+  <button id="publicTabHonor" class="secondary" onclick="switchPublicTab('honor')">Honor</button>
+  <button id="publicTabRelation" class="secondary" onclick="switchPublicTab('relation')">Relation</button>
+ </div>
+ <div id="publicMomentPanel" class="card"><h3>📸 Moments</h3><p class="muted">Is member ne abhi koi public moment share nahi kiya.</p></div>
+ <div id="publicProfilePanel" class="card hidden"><h3>👤 About Me</h3><div class="profile-link">Bio <span id="publicBio">Not added</span></div><div class="profile-link">Country <span id="publicCountry">Not added</span></div><div class="profile-link">Joined <span id="publicJoined">—</span></div></div>
+ <div id="publicHonorPanel" class="card hidden"><h3>🏆 Honor</h3><p class="muted">Honor details will appear when this feature is connected.</p></div>
+ <div id="publicRelationPanel" class="card hidden"><h3>🤝 Relation</h3><p class="muted">Friends and follow information</p><div id="publicRelationDetails"></div></div>
+</section>
+
+<section id="profilePage" class="hidden">
+ <div class="profile-cover">
+  <div class="profile-topline">
+   <span>▣</span>
+   <button class="profile-edit" onclick="document.getElementById('avatarFile').click()">✏️ Edit Profile</button>
+  </div>
+  <div class="profile-cover-main">
+   <img id="avatarPreview" class="avatar" alt="Profile photo" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='50' fill='%23e9d39d'/%3E%3Ccircle cx='50' cy='37' r='18' fill='%23b78324'/%3E%3Cpath d='M15 95 Q20 60 50 60 Q80 60 85 95' fill='%23b78324'/%3E%3C/svg%3E">
+   <div><div class="profile-name" id="profileDisplayName">IND 99 Player</div><div class="profile-userid">ID: <span id="profileUserId">Loading...</span></div></div>
+  </div>
+  <div class="profile-stats">
+   <div class="stat-tap" onclick="openSocialList('friends')"><b id="profileFriendsCount">0</b><span>Friends</span></div>
+   <div class="stat-tap" onclick="openSocialList('following')"><b id="profileFollowingCount">0</b><span>Following</span></div>
+   <div class="stat-tap" onclick="openSocialList('fans')"><b id="profileFansCount">0</b><span>Fans</span></div>
+   <div class="stat-tap" onclick="openSocialList('visitors')"><b id="profileVisitorsCount">0</b><span>Visitors</span></div>
+  </div>
+ </div>
+
+ <input type="file" id="avatarFile" accept="image/jpeg,image/png,image/webp" class="hidden" onchange="uploadAvatar(event)">
+
+ <div class="profile-account-row">
+  <div class="profile-account"><strong>💎 My Account</strong><b>🪙 <span id="profileCoinBalance">0</span></b></div>
+  <div class="profile-account ruby"><strong>💗 My Ruby</strong><b>♦ 0</b></div>
+ </div>
+
+ <div class="card" style="padding:8px">
+  <div class="profile-menu">
+   <div class="profile-menu-item" onclick="showPage('vipPage')"><span class="menu-emoji">🏅</span>VIP</div>
+   <div class="profile-menu-item" onclick="demoAction('Glory Level will be connected later.')"><span class="menu-emoji">🏆</span>Glory Level</div>
+   <div class="profile-menu-item" onclick="demoAction('Aristocracy feature coming soon.')"><span class="menu-emoji">👑</span>Aristocracy</div>
+   <div class="profile-menu-item" onclick="demoAction('Game Level feature coming soon.')"><span class="menu-emoji">🎮</span>Game Level</div>
+   <div class="profile-menu-item" onclick="demoAction('Family feature coming soon.')"><span class="menu-emoji">🛡️</span>Family</div>
+   <div class="profile-menu-item" onclick="navigateTo('roomsPage',1)"><span class="menu-emoji">🏠</span>Clubroom</div>
+   <div class="profile-menu-item" onclick="demoAction('CP feature coming soon.')"><span class="menu-emoji">💗</span>CP</div>
+   <div class="profile-menu-item" onclick="navigateTo('walletPage',3);loadCoinWallet()"><span class="menu-emoji">🛍️</span>Store</div>
+   <div class="profile-menu-item" onclick="demoAction('Dress Up items will be added later.')"><span class="menu-emoji">👗</span>Dress Up</div>
+   <div class="profile-menu-item" onclick="showPage('giftsPage');loadGiftCatalog()"><span class="menu-emoji">🎁</span>My Gift</div>
+   <div class="profile-menu-item" onclick="demoAction('Mission Awards feature coming soon.')"><span class="menu-emoji">🎖️</span>Mission Award</div>
+   <div class="profile-menu-item" onclick="showPage('friendsPage')"><span class="menu-emoji">👥</span>Friends</div>
+  </div>
+ </div>
+
+ <div class="profile-links">
+  <div class="profile-link" onclick="demoAction('Operation Guide will be added soon.')">Operation Guide <span>›</span></div>
+  <div class="profile-link" onclick="showPage('settingsPage')">Settings <span>›</span></div>
+  <div class="profile-link" onclick="showPage('supportPage');loadSupport()">🛟 Help &amp; Support <span>›</span></div>
+  <div class="profile-link" onclick="demoAction('Feedback form will be added soon.')">Feedback <span>›</span></div>
+  <div class="profile-link" onclick="demoAction('Invitation code feature will be added soon.')">Enter the invitation code <span>›</span></div>
+ </div>
+
+ <div class="card">
+  <h3>✏️ Edit Profile Details</h3>
+  <label>Username</label><input id="usernameInput" maxlength="30" placeholder="Enter username">
+  <button onclick="saveProfile()">Save Username</button>
+  <p class="muted">Email: <b id="profileEmail">-</b></p>
+  <p class="notice">Your public Numeric ID is used for finding friends and sending gifts.</p>
+  <button class="secondary" onclick="copyUserId()">Copy User ID</button>
+  <input type="hidden" id="profileDate">
+  <button class="secondary" onclick="logout()">Logout</button>
+ </div>
+ <a class="telegram" href="https://t.me/+2zuYErYb5q4wZTVl" target="_blank" rel="noopener">✈️ Official Telegram Channel</a>
+</section>
+
+<section id="settingsPage" class="hidden">
+ <h2>⚙️ Settings</h2>
+ <div class="card"><p>Account settings</p><button class="secondary" onclick="logout()">Logout</button></div>
+</section>
+<section id="supportPage" class="hidden">
+ <h2>🛟 Help &amp; Support</h2>
+ <p class="muted">Owner ko private message ya complaint bhejein. Aapke messages sirf aap aur app owner dekh sakte hain.</p>
+ <div class="card">
+  <h3>✉️ Naya Support Message</h3>
+  <label>Subject</label><input id="supportSubject" maxlength="120" placeholder="Jaise: Account ya room problem">
+  <label>Message</label><textarea id="supportFirstMessage" maxlength="3000" rows="4" placeholder="Apni problem yahan likhein..."></textarea>
+  <button id="supportCreateButton" onclick="createSupportTicket()">Send to Owner</button>
+ </div>
+ <div class="card">
+  <h3>📨 Mere Support Messages</h3>
+  <div id="mySupportThreads" class="muted">Loading...</div>
+ </div>
+ <div id="ownerSupportInbox" class="card hidden">
+  <h3>🛡️ Owner Support Inbox</h3>
+  <p class="notice">Sirf Owner Admin ko sabhi users ke support messages dikhte hain.</p>
+  <div id="ownerSupportThreads" class="muted">Loading...</div>
+ </div>
+ <div id="supportConversation" class="card hidden">
+  <h3 id="supportConversationTitle">Conversation</h3>
+  <div id="supportThreadStatus" class="notice"></div>
+  <div id="supportThreadActions" class="hidden"><button id="supportStatusButton" class="secondary" onclick="toggleSupportStatus()">Close Ticket</button></div>
+  <div id="supportConversationMessages"></div>
+  <label>Reply</label><textarea id="supportReplyText" maxlength="3000" rows="3" placeholder="Apna reply likhein..."></textarea>
+  <button id="supportReplyButton" onclick="sendSupportReply()">Send Reply</button>
+  <button class="secondary" onclick="closeSupportConversation()">Back</button>
+ </div>
+</section>
+<section id="adminPage" class="hidden">
+ <h2>🛡️ Admin Panel – Setup Pending</h2><div class="card"><p class="muted">Admin access, user moderation, payment records, room management and audit logs must be implemented securely on the server. Do not expose an admin password or Supabase service-role key in this HTML file.</p><p class="notice">This page is informational only. It does not grant admin access.</p></div>
+</section>
+</main>
+
+<nav id="bottomNav" class="hidden">
+ <button class="active" onclick="navigateTo('homePage',0)">🏠<br>Home</button>
+ <button onclick="navigateTo('roomsPage',1)">🎙️<br>Rooms</button>
+ <button onclick="navigateTo('gamesPage',2)">🎮<br>Games</button>
+ <button onclick="navigateTo('walletPage',3);loadCoinWallet()">🪙<br>Wallet</button>
+ <button onclick="navigateTo('messagesPage',4);loadMessages()">💬<br>Messages</button>
+ <button onclick="navigateTo('profilePage',5)">👤<br>Me</button>
+</nav>
+
+<script>
+const SUPABASE_URL="https://xjsqkhppfputorfrgkuj.supabase.co";
+const SUPABASE_KEY="sb_publishable_UuS_03D1wn69KXn9hGy1BQ_i67YwsxW";
+const TELEGRAM_URL="https://t.me/+2zuYErYb5q4wZTVl";
+const db=(window.supabase && typeof window.supabase.createClient === "function") ? window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY) : null;
+let isSignup=false,currentUser=null,profile=null;
+let points=Number(localStorage.getItem("ind99_points")||0);
+let tapCount=0,tapTime=10,tapInterval=null;
+
+function message(text,type="success"){const el=document.getElementById("message");el.textContent=text;el.className=type;el.style.display="block";window.scrollTo({top:0,behavior:"smooth"});}
+function clearMessage(){const el=document.getElementById("message");el.style.display="none";el.className="";}
+function demoAction(t){message(t);}
+function savePoints(){points=Math.max(0,points);localStorage.setItem("ind99_points",String(points));updatePoints();}
+function updatePoints(){const pcb=document.getElementById("profileCoinBalance");if(pcb)pcb.textContent=document.getElementById("coinBalance")?document.getElementById("coinBalance").textContent:"—";["headerPoints"].forEach(id=>document.getElementById(id).textContent="⭐ "+points+" Points");["homePoints","rewardPoints","profilePoints","walletPoints"].forEach(id=>{const e=document.getElementById(id);if(e)e.textContent=points;});}
+function toggleAuth(){isSignup=!isSignup;document.getElementById("authTitle").textContent=isSignup?"Create Account":"Login";document.getElementById("authButton").textContent=isSignup?"Sign Up":"Login";document.getElementById("switchText").innerHTML=isSignup?'Already registered? <a href="#" onclick="toggleAuth();return false">Login</a>':'New here? <a href="#" onclick="toggleAuth();return false">Create account</a>';clearMessage();}
+async function authenticate(){clearMessage();if(!db){message("Supabase library load nahi hui. Internet connection check karke page refresh karein.","error");return;}const email=document.getElementById("email").value.trim(),password=document.getElementById("password").value;if(!email||!password){message("Enter email and password.","error");return;}if(password.length<6){message("Password must be at least 6 characters.","error");return;}const btn=document.getElementById("authButton");btn.disabled=true;btn.textContent="Please wait...";try{if(isSignup){const {data,error}=await db.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}});if(error)throw error;if(data.session){currentUser=data.user;await enterApp();}else message("Account created! Verify your email, then login.");}else{const {data,error}=await db.auth.signInWithPassword({email,password});if(error)throw error;currentUser=data.user;await enterApp();}}catch(e){message(e.message||"Login failed.","error");}finally{btn.disabled=false;btn.textContent=isSignup?"Sign Up":"Login";}}
+async function forgotPassword(){clearMessage();if(!db){message("Supabase library load nahi hui. Internet connection check karke page refresh karein.","error");return;}const email=document.getElementById("email").value.trim();if(!email){message("Enter your email first.","error");return;}try{const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});if(error)throw error;message("Password reset link sent. Check your email.");}catch(e){message(e.message,"error");}}
+async function ensureProfile(){const {data,error}=await db.from("profiles").select("*").eq("id",currentUser.id).maybeSingle();if(error)throw error;if(data)profile=data;else{const defaultName=(currentUser.email||"Player").split("@")[0].slice(0,30);const {data:newProfile,error:insertError}=await db.from("profiles").insert({id:currentUser.id,username:defaultName}).select().single();if(insertError)throw insertError;profile=newProfile;}renderProfile();}
+function renderProfile(){if(!profile||!currentUser)return;document.getElementById("usernameInput").value=profile.username||"Player";document.getElementById("profileDisplayName").textContent=profile.username||"Player";document.getElementById("profileEmail").textContent=currentUser.email||"-";document.getElementById("profileUserId").textContent=profile.public_user_id||"Assigning...";const created=profile.created_at||currentUser.created_at;document.getElementById("profileDate").textContent=created?new Date(created).toLocaleDateString():"-";if(profile.avatar_url)document.getElementById("avatarPreview").src=profile.avatar_url;updatePoints();}
+async function enterApp(){document.getElementById("authPage").classList.add("hidden");document.getElementById("bottomNav").classList.remove("hidden");try{await ensureProfile();showPage("homePage");updatePoints();refreshClaim();await loadCoinWallet();await loadGiftCatalog();await loadSocialData();startChatPresence();clearMessage();}catch(e){message("Profile could not load: "+e.message,"error");}}
+async function saveProfile(){if(!currentUser)return;const username=document.getElementById("usernameInput").value.trim();if(username.length<2||username.length>30){message("Username must be 2 to 30 characters.","error");return;}try{const {data,error}=await db.from("profiles").update({username}).eq("id",currentUser.id).select().single();if(error)throw error;profile=data;renderProfile();message("Username saved successfully!");}catch(e){message("Could not save username: "+e.message,"error");}}
+async function uploadAvatar(event){if(!currentUser)return;const file=event.target.files[0];if(!file)return;const allowed=["image/jpeg","image/png","image/webp"];if(!allowed.includes(file.type)){message("Choose JPG, PNG or WEBP.","error");return;}if(file.size>2*1024*1024){message("Photo must be smaller than 2 MB.","error");return;}try{message("Uploading photo...");const ext=file.type==="image/png"?"png":file.type==="image/webp"?"webp":"jpg",path=currentUser.id+"/"+Date.now()+"."+ext;const {error:upErr}=await db.storage.from("avatars").upload(path,file,{contentType:file.type,upsert:false});if(upErr)throw upErr;const {data:urlData}=db.storage.from("avatars").getPublicUrl(path);const {data,error}=await db.from("profiles").update({avatar_url:urlData.publicUrl}).eq("id",currentUser.id).select().single();if(error)throw error;profile=data;document.getElementById("avatarPreview").src=urlData.publicUrl;message("Profile photo uploaded!");}catch(e){message("Photo upload failed: "+e.message,"error");}finally{event.target.value="";}}
+function copyUserId(){if(!profile||!profile.public_user_id)return;navigator.clipboard?.writeText(String(profile.public_user_id)).then(()=>message("Numeric User ID copied!")).catch(()=>message("Select and copy the ID manually."));}
+function showPage(page){if(page==="roomsPage"&&currentUser)loadVoiceRooms();if((page==="friendsPage"||page==="profilePage")&&currentUser)loadSocialData();["homePage","roomsPage","gamesPage","rewardsPage","walletPage","giftsPage","friendsPage","messagesPage","vipPage","socialListPage","publicProfilePage","profilePage","settingsPage","supportPage","adminPage"].forEach(id=>document.getElementById(id).classList.toggle("hidden",id!==page));}
+function navigateTo(page,index){showPage(page);document.querySelectorAll("nav button").forEach((b,i)=>b.classList.toggle("active",i===index));clearMessage();}
+async function logout(){const {error}=await db.auth.signOut();if(error){message(error.message,"error");return;}currentUser=null;profile=null;document.getElementById("bottomNav").classList.add("hidden");document.getElementById("authPage").classList.remove("hidden");["homePage","roomsPage","gamesPage","rewardsPage","walletPage","giftsPage","friendsPage","messagesPage","vipPage","profilePage","settingsPage","supportPage","adminPage"].forEach(id=>document.getElementById(id).classList.add("hidden"));message("You have been logged out.");}
+function claimReward(){const today=new Date().toISOString().slice(0,10);if(localStorage.getItem("ind99_last_claim")===today){message("Today's reward already claimed.","error");return;}localStorage.setItem("ind99_last_claim",today);points+=25;savePoints();refreshClaim();message("25 demo points added!");}
+function refreshClaim(){const today=new Date().toISOString().slice(0,10),claimed=localStorage.getItem("ind99_last_claim")===today,btn=document.getElementById("claimButton");btn.disabled=claimed;btn.textContent=claimed?"Claimed Today":"Claim 25 Points";}
+function startTapGame(){clearInterval(tapInterval);tapCount=0;tapTime=10;document.getElementById("tapScore").textContent="0";document.getElementById("tapTimer").textContent="Time: 10 seconds";document.getElementById("tapButton").disabled=false;document.getElementById("startButton").disabled=true;tapInterval=setInterval(()=>{tapTime--;document.getElementById("tapTimer").textContent="Time: "+tapTime+" seconds";if(tapTime<=0){clearInterval(tapInterval);document.getElementById("tapButton").disabled=true;document.getElementById("startButton").disabled=false;document.getElementById("tapTimer").textContent="Finished! Score: "+tapCount+" taps. No coins wagered or awarded."; }},1000);}
+function tapGame(){if(tapTime<=0)return;tapCount++;document.getElementById("tapScore").textContent=tapCount;}
+let activeVoiceRoom=null, myVoiceSeat=null, myRoomMuted=true, myRoomHand=false, roomChannel=null;
+async function loadVoiceRooms(){
+ const box=document.getElementById('voiceRoomList'); if(!currentUser){box.textContent='Please login first.';return;}
+ box.innerHTML='<p class="muted">Loading rooms...</p>';
+ try{const {data,error}=await db.from('voice_rooms').select('id,name,is_private,owner_id,created_at,voice_room_members(count)').eq('is_private',false).order('created_at',{ascending:false}).limit(50);if(error)throw error;
+ if(!data||!data.length){box.innerHTML='<p class="muted">Abhi public room nahi hai. Pehla room banao!</p>';return;}
+ box.innerHTML=data.map(r=>{const n=(r.voice_room_members&&r.voice_room_members[0]&&r.voice_room_members[0].count)||0;return `<div class="card"><h3>🎙️ ${escapeHTML(r.name)}</h3><p class="muted">Public • ${n}/12 seats occupied</p><button onclick="joinVoiceRoom('${r.id}')" ${n>=12?'disabled':''}>${n>=12?'Room Full':'Join Room'}</button></div>`}).join('');
+ }catch(e){box.innerHTML='<p class="notice">Room load error: '+escapeHTML(e.message||'Unknown error')+'</p>';}
+}
+async function createVoiceRoom(){
+ if(!currentUser){message('Please login first.','error');return;}const name=document.getElementById('newRoomName').value.trim(),priv=document.getElementById('newRoomPrivate').checked;
+ try{const {data,error}=await db.rpc('create_voice_room',{p_name:name,p_is_private:priv});if(error)throw error;const row=Array.isArray(data)?data[0]:data;if(!row||!row.room_id)throw new Error('Room create hua, lekin room ID nahi mila.');
+ document.getElementById('newRoomName').value='';document.getElementById('createdRoomCode').textContent=priv?('Private invite code: '+row.invite_code+' | Room ID: '+row.room_id):('Room created. Room ID: '+row.room_id);message('Room created successfully.');await loadVoiceRooms();await joinVoiceRoom(row.room_id,priv?row.invite_code:null);
+ }catch(e){message(e.message||'Room create nahi hua.','error');}
+}
+async function joinPrivateVoiceRoom(){const id=document.getElementById('privateRoomId').value.trim(),code=document.getElementById('privateInviteCode').value.trim();if(!id||!code){message('Room ID aur invite code dono bharo.','error');return;}await joinVoiceRoom(id,code);}
+async function joinVoiceRoom(roomId,inviteCode=null){
+ if(!currentUser){message('Please login first.','error');return;}try{const {data:seat,error}=await db.rpc('join_voice_room',{p_room_id:roomId,p_invite_code:inviteCode});if(error)throw error;const {data:room,error:re}=await db.from('voice_rooms').select('id,name,is_private,owner_id').eq('id',roomId).single();if(re)throw re;activeVoiceRoom=room;myVoiceSeat=Number(seat);myRoomMuted=true;myRoomHand=false;document.getElementById('roomTitle').textContent=room.name;document.getElementById('roomMeta').textContent=(room.is_private?'Private':'Public')+' • 12 seats';document.getElementById('roomHostName').textContent=room.owner_id===currentUser.id?(profile?.username||'You · Host'):'Room Host';document.getElementById('roomDetail').classList.remove('hidden');document.getElementById('mySeatStatus').textContent='You are on Seat '+myVoiceSeat+'. Mic muted by default.';document.getElementById('roomMicButton').innerHTML='🎤<br>Unmute';document.getElementById('roomHandButton').innerHTML='✋<br>Raise Hand';await renderVoiceSeats();subscribeVoiceRoom();document.getElementById('roomDetail').scrollIntoView({behavior:'smooth'});await loadVoiceRooms();
+ }catch(e){message(e.message||'Room join nahi hua.','error');}
+}
+async function renderVoiceSeats(){if(!activeVoiceRoom)return;const {data,error}=await db.from('voice_room_members').select('user_id,seat_no,mic_muted,hand_raised').eq('room_id',activeVoiceRoom.id).order('seat_no');if(error){message(error.message,'error');return;}const bySeat=new Map((data||[]).map(m=>[m.seat_no,m]));const box=document.getElementById('seats');box.innerHTML='';for(let i=1;i<=12;i++){const m=bySeat.get(i),d=document.createElement('div');d.className='room-seat'+(m?'':' empty');d.innerHTML=m?`<div class="seat-avatar">${m.user_id===currentUser.id?'👑':'🙂'}</div><strong>${m.user_id===currentUser.id?'You': 'Member '+i}</strong><small>Seat ${i} · ${m.mic_muted?'🔇 Muted':'🎤 Live'} ${m.hand_raised?' · ✋':''}</small>`:`<div class="seat-avatar">＋</div><strong>Seat ${i}</strong><small>Available</small>`;box.appendChild(d);}}
+function subscribeVoiceRoom(){if(roomChannel){db.removeChannel(roomChannel);roomChannel=null;}roomChannel=db.channel('voice-room-'+activeVoiceRoom.id).on('postgres_changes',{event:'*',schema:'public',table:'voice_room_members',filter:'room_id=eq.'+activeVoiceRoom.id},()=>renderVoiceSeats()).subscribe();}
+async function toggleRoomMic(){if(!activeVoiceRoom)return;try{myRoomMuted=!myRoomMuted;const {error}=await db.rpc('set_voice_room_mic',{p_room_id:activeVoiceRoom.id,p_muted:myRoomMuted});if(error)throw error;document.getElementById('roomMicButton').innerHTML=myRoomMuted?'🎤<br>Unmute':'🔇<br>Mute';await renderVoiceSeats();}catch(e){myRoomMuted=!myRoomMuted;message(e.message,'error');}}
+async function toggleRoomHand(){if(!activeVoiceRoom)return;try{myRoomHand=!myRoomHand;const {error}=await db.rpc('set_voice_room_hand',{p_room_id:activeVoiceRoom.id,p_raised:myRoomHand});if(error)throw error;document.getElementById('roomHandButton').innerHTML=myRoomHand?'✋<br>Lower Hand':'✋<br>Raise Hand';await renderVoiceSeats();}catch(e){myRoomHand=!myRoomHand;message(e.message,'error');}}
+async function leaveVoiceRoom(){if(!activeVoiceRoom)return;const id=activeVoiceRoom.id;try{const {error}=await db.rpc('leave_voice_room',{p_room_id:id});if(error)throw error;if(roomChannel){await db.removeChannel(roomChannel);roomChannel=null;}activeVoiceRoom=null;myVoiceSeat=null;document.getElementById('roomDetail').classList.add('hidden');message('You left the room.');await loadVoiceRooms();}catch(e){message(e.message||'Leave nahi hua.','error');}}
+function openRoom(name){message('Ab room ko list se Join karo.','info');loadVoiceRooms();}
+
+function result(t){document.getElementById("gameResult").innerHTML="<b>Game result</b><p class='muted'>"+t+"</p>";}
+function startAviator(){const m=(1+Math.random()*4).toFixed(2);result("Demo flight multiplier: "+m+"x. Score-only practice; no stake and no prize.");}
+function playBigSmall(){const n=Math.floor(Math.random()*10);result("Demo number: "+n+". Result: "+(n>=5?"BIG":"SMALL")+". Practice only; no wagering.");}
+function playGreedy(){const score=Math.floor(Math.random()*100)+1;result("Greedy challenge demo score: "+score+". No entry fee or prize.");}
+function inviteRoomFriends(){if(!activeVoiceRoom)return;const url=location.href.split('#')[0]+'#room='+activeVoiceRoom.id; if(navigator.share){navigator.share({title:'Join my IND 99 CLUB room',text:'Come join my voice room!',url}).catch(()=>{});}else if(navigator.clipboard){navigator.clipboard.writeText(url).then(()=>message('Room link copied.'));}else{message('Room ID: '+activeVoiceRoom.id);}}
+function shareVoiceRoom(){inviteRoomFriends();}
+function toggleRoomSpeaker(){const b=document.getElementById('roomSpeakerButton');const on=b.dataset.on!=='1';b.dataset.on=on?'1':'0';b.innerHTML=on?'🔊<br>Speaker On':'🔈<br>Speaker Off';message('Speaker control is a visual setting; live audio service is not connected yet.');}
+function roomChatNotice(){message('Room chat will be connected in the next backend update.');}
+function sendGiftDemo(){const friend=document.getElementById("giftFriend").value.trim();if(!friend){message("Enter your friend's username.","error");return;}message("Gift preview created for "+friend+". Sending is not connected yet.");}
+const packages=[80,100,200,300,500,800,1000,2000,3000,5000,10000,15000,20000,25000];
+document.getElementById("packages").innerHTML=packages.map(v=>`<div class="listrow"><div class="iconbox">🪙</div><div class="grow"><b>₹${v.toLocaleString("en-IN")} Package</b><div class="muted">Virtual digital item package preview</div></div><span class="price">Not active</span></div>`).join("");
+document.getElementById("giftGrid").innerHTML=[["🌹","Rose"],["💖","Heart"],["👑","Crown"],["🧸","Teddy"],["🚗","Luxury Car"],["🏰","Castle"]].map(g=>`<div class="tile"><div class="emoji">${g[0]}</div><b>${g[1]}</b><p>Gift preview</p></div>`).join("");
+
+function coinError(e){message((e&&e.message)?e.message:"Coin wallet request failed.","error");}
+async function loadCoinWallet(){
+ if(!currentUser){message("Please login first.","error");return;}
+ try{
+  const {data,error}=await db.rpc("get_my_coin_wallet");
+  if(error)throw error;
+  document.getElementById("coinBalance").textContent=Number(data.balance||0).toLocaleString("en-IN");const pcb=document.getElementById("profileCoinBalance");if(pcb)pcb.textContent=Number(data.balance||0).toLocaleString("en-IN");
+  await loadCoinHistory();
+  const {data:claims,error:claimErr}=await db.from("daily_coin_claims").select("claim_date").order("claim_date",{ascending:false}).limit(1);
+  if(claimErr)throw claimErr;
+  const today=new Date().toISOString().slice(0,10);
+  const claimed=!!(claims&&claims.some(x=>x.claim_date===today));
+  const b=document.getElementById("coinBonusButton");
+  b.disabled=claimed;b.textContent=claimed?"Claimed Today":"Claim 25 Coins";
+ }catch(e){coinError(e);}
+}
+async function loadCoinHistory(){
+ const box=document.getElementById("coinHistory");
+ const {data,error}=await db.from("coin_transactions").select("amount,transaction_type,description,created_at").order("created_at",{ascending:false}).limit(30);
+ if(error)throw error;
+ if(!data||!data.length){box.innerHTML='<p class="muted">No transactions yet.</p>';return;}
+ box.innerHTML=data.map(t=>{
+  const sign=t.amount>0?"+":"";
+  const date=new Date(t.created_at).toLocaleString();
+  return '<div class="listrow"><div class="iconbox">🪙</div><div class="grow"><b>'+escapeHTML(t.description)+'</b><div class="muted">'+date+'</div></div><span class="price">'+sign+Number(t.amount).toLocaleString('en-IN')+'</span></div>';
+ }).join("");
+}
+function escapeHTML(v){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+async function claimCoinBonus(){
+ const b=document.getElementById("coinBonusButton");b.disabled=true;
+ try{
+  const {data,error}=await db.rpc("claim_daily_coin_bonus");
+  if(error)throw error;
+  if(data.success)message("25 Coins added to your wallet!");
+  else message(data.message||"Daily bonus already claimed.","error");
+  await loadCoinWallet();
+ }catch(e){b.disabled=false;coinError(e);}
+}
+let giftCatalog=[];
+let selectedGift=null;
+async function loadGiftCatalog(){
+ const status=document.getElementById("giftCatalogStatus");
+ try{
+  const {data,error}=await db.from("coin_gift_catalog").select("gift_code,gift_name,coin_cost,category,emoji,gift_style").eq("active",true).order("coin_cost",{ascending:true});
+  if(error)throw error;
+  giftCatalog=data||[];
+  const categories=[...new Set(giftCatalog.map(g=>g.category||"Other"))].sort();
+  document.getElementById("giftCategory").innerHTML='<option value="all">All categories</option>'+categories.map(c=>'<option value="'+escapeHTML(c)+'">'+escapeHTML(c)+'</option>').join("");
+  status.textContent=giftCatalog.length+" gifts available";
+  filterGiftCatalog();
+ }catch(e){status.textContent="Gift catalogue error: "+(e.message||"Unknown error");}
+}
+function filterGiftCatalog(){
+ const q=(document.getElementById("giftSearch").value||"").toLowerCase();
+ const cat=document.getElementById("giftCategory").value;
+ const list=giftCatalog.filter(g=>(cat==="all"||(g.category||"Other")===cat)&&((g.gift_name+" "+(g.category||"")).toLowerCase().includes(q)));
+ const grid=document.getElementById("giftGrid");
+ grid.innerHTML=list.map(g=>{
+  const emoji=g.emoji||"🎁";
+  const style=g.gift_style==="animated"?"✨ Animated":"🎁 Classic";
+  const chosen=selectedGift&&selectedGift.gift_code===g.gift_code?" selected":"";
+  return '<div class="tile gift-card'+chosen+'" onclick="selectGift(\''+escapeHTML(g.gift_code)+'\')"><span class="gift-emoji">'+escapeHTML(emoji)+'</span><b>'+escapeHTML(g.gift_name)+'</b><p>'+escapeHTML(g.category||"Gift")+'</p><p class="price">🪙 '+Number(g.coin_cost).toLocaleString("en-IN")+' Coins</p><p class="notice">'+style+'</p></div>';
+ }).join("");
+ if(!list.length)grid.innerHTML='<p class="muted">No gifts found.</p>';
+}
+function selectGift(code){
+ selectedGift=giftCatalog.find(g=>g.gift_code===code);
+ if(!selectedGift)return;
+ document.getElementById("giftChoice").value=code;
+ document.getElementById("giftSelectedLabel").value=(selectedGift.emoji||"🎁")+" "+selectedGift.gift_name+" — "+Number(selectedGift.coin_cost).toLocaleString("en-IN")+" Coins";
+ document.getElementById("sendGiftButton").disabled=false;
+ filterGiftCatalog();
+}
+async function sendCoinGift(){
+ const receiver=document.getElementById("giftFriend").value.trim();
+ const gift=document.getElementById("giftChoice").value;
+ if(!gift){message("Pehle gift select karo.","error");return;}
+ if(!/^\d{6,12}$/.test(receiver)){
+  message("Friend ka 6-12 digit Numeric ID daalo.","error");return;
+ }
+ try{
+  const {data,error}=await db.rpc("send_coin_gift_by_number",{p_receiver_number:Number(receiver),p_gift_code:gift});
+  if(error)throw error;
+  message("Gift sent! "+data.coins_spent+" coins spent. Balance: "+data.balance);
+  await loadCoinWallet();
+ }catch(e){coinError(e);}
+}
+
+async function init(){updatePoints();refreshClaim();if(!db){message("Login system load nahi hua. Internet on rakhein aur page refresh karein. Agar phir bhi issue ho to CDN access block ho sakta hai.","error");return;}try{const {data,error}=await db.auth.getSession();if(error)throw error;if(data.session){currentUser=data.session.user;await enterApp();}}catch(e){message("Startup error: "+(e.message||"Unknown error"),"error");}}
+
+// Home screen member search and social actions
+function safeText(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&#39;"}[c]));}
+async function searchHomeMember(){
+ const input=document.getElementById("homeUserSearch"),box=document.getElementById("homeSearchResult");
+ const raw=input.value.trim();
+ if(!/^\d{1,12}$/.test(raw)){box.textContent="Please valid Numeric User ID enter karo.";return;}
+ if(!db||!currentUser){box.textContent="Pehle login karo.";return;}
+ box.textContent="Searching...";
+ try{
+  const {data,error}=await db.rpc("find_public_user",{p_public_user_id:Number(raw)});
+  if(error)throw error;
+  if(!data||!data.found){box.textContent="Is ID ka user nahi mila.";return;}
+  const u=data.user;
+  if(profile&&Number(u.public_user_id)===Number(profile.public_user_id)){box.textContent="Ye tumhari apni User ID hai.";return;}
+  const {data:sd,error:se}=await db.rpc("get_my_social_data");if(se)throw se;
+  const rel=relationshipFor(u,sd||{});
+  const friendAction=rel.friend?'<span class="pill">✓ Friend</span>':rel.incoming?'<button onclick="respondFriendRequest('+Number(rel.requestId)+',true).then(()=>searchHomeMember())">Accept Request</button>':rel.outgoing?'<span class="pill">Request Sent</span>':'<button onclick="sendFriendRequest('+Number(u.public_user_id)+').then(()=>searchHomeMember())">Add Friend</button>';
+  const followAction=rel.following?'<span class="pill">✓ Following</span>':'<button class="secondary" onclick="followPublicUser('+Number(u.public_user_id)+').then(()=>searchHomeMember())">Follow</button>';
+  box.innerHTML=socialCard(u,friendAction+' '+followAction);
+ }catch(e){box.textContent=e.message||"Search failed. SQL setup check karo.";}
+}
+function relationshipFor(user,d){
+ const id=Number(user.public_user_id);
+ const friends=d.friends||[], following=d.following_list||[], requests=d.requests||[], sent=d.sent_requests||[];
+ const has=(arr)=>arr.some(x=>Number((x.user||x).public_user_id)===id);
+ const incoming=requests.find(x=>Number((x.user||x).public_user_id)===id);
+ return {friend:has(friends),following:has(following),incoming:!!incoming,requestId:incoming?.request_id,outgoing:has(sent)};
+}
+function socialCard(user,actions=""){
+ const id=Number(user.public_user_id);
+ const photo=user.avatar_url&&/^https:\/\//i.test(user.avatar_url)
+  ? '<img onclick="openPublicProfile('+id+')" src="'+safeText(user.avatar_url)+'" alt="Profile photo" style="cursor:pointer;width:46px;height:46px;border-radius:50%;object-fit:cover;border:2px solid #d6b45c">'
+  : '<div class="iconbox" onclick="openPublicProfile('+id+')" style="cursor:pointer">👤</div>';
+ return '<div class="listrow" style="align-items:center">'+photo+'<div class="grow" style="cursor:pointer" onclick="openPublicProfile('+id+')"><b>'+safeText(user.username||"Player")+'</b><div class="muted">ID: <a href="#" onclick="openPublicProfile('+id+');return false">'+safeText(user.public_user_id)+'</a></div></div>'+actions+'</div>';
+}
+async function searchPublicUser(){
+ const raw=document.getElementById("friendSearch").value.trim(),box=document.getElementById("friendSearchResult");
+ if(!/^\d{1,12}$/.test(raw)){box.textContent="Valid Numeric ID enter karo.";return;}
+ box.textContent="Searching...";
+ try{const {data,error}=await db.rpc("find_public_user",{p_public_user_id:Number(raw)});if(error)throw error;if(!data||!data.found){box.textContent="No user found.";return;}const u=data.user;const {data:sd,error:se}=await db.rpc("get_my_social_data");if(se)throw se;const rel=relationshipFor(u,sd||{});const a=rel.friend?'<span class="pill">✓ Friend</span>':rel.incoming?'<button onclick="respondFriendRequest('+Number(rel.requestId)+',true).then(()=>searchPublicUser())">Accept Request</button>':rel.outgoing?'<span class="pill">Request Sent</span>':'<button onclick="sendFriendRequest('+Number(u.public_user_id)+').then(()=>searchPublicUser())">Add Friend</button>';const f=rel.following?'<span class="pill">✓ Following</span>':'<button class="secondary" onclick="followPublicUser('+Number(u.public_user_id)+').then(()=>searchPublicUser())">Follow</button>';box.innerHTML=socialCard(u,a+' '+f);}
+ catch(e){box.textContent=e.message||"Search failed.";}
+}
+async function sendFriendRequest(id){try{const {data,error}=await db.rpc("send_friend_request_by_number",{p_target_number:id});if(error)throw error;message(data?.message||"Friend request sent.");await loadSocialData();}catch(e){message(e.message||"Request failed.","error");}}
+async function followPublicUser(id){try{const {data,error}=await db.rpc("toggle_follow_by_number",{p_target_number:id});if(error)throw error;message(data?.following?"Following user.":"Unfollowed user.");await loadSocialData();}catch(e){message(e.message||"Follow failed.","error");}}
+async function respondFriendRequest(id,accept){try{const {data,error}=await db.rpc("respond_friend_request",{p_request_id:id,p_accept:accept});if(error)throw error;message(data?.message||"Request updated.");await loadSocialData();}catch(e){message(e.message||"Update failed.","error");}}
+async function loadSocialData(){
+ if(!currentUser||!db)return;
+ try{const {data,error}=await db.rpc("get_my_social_data");if(error)throw error;const d=data||{},c=d.counts||{};
+  const set=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=v??0;};
+  set("profileFriendsCount",c.friends);set("profileFollowingCount",c.following);set("profileFansCount",c.fans);
+  const fill=(id,arr,buttons)=>{const el=document.getElementById(id);if(!el)return;el.innerHTML=arr&&arr.length?arr.map(x=>socialCard(x.user||x,buttons?buttons(x):"")).join(""):"<p class=muted>Nothing here yet.</p>";};
+  fill("friendRequestsList",d.requests||[],x=>'<button onclick="respondFriendRequest('+Number(x.request_id)+',true)">Accept</button> <button class=secondary onclick="respondFriendRequest('+Number(x.request_id)+',false)">Reject</button>');
+  fill("myFriendsList",d.friends||[],x=>'<button class="secondary" onclick="unfriendPublicUser('+Number((x.user||x).public_user_id)+')">Unfriend</button>');fill("myFollowingList",d.following_list||[],x=>'<button class=secondary onclick="followPublicUser('+Number(x.public_user_id)+')">Unfollow</button>');fill("myFansList",d.fans_list||[]);
+ }catch(e){const el=document.getElementById("friendRequestsList");if(el)el.textContent="Social data error: "+(e.message||"Unknown error");}
+}
+
+
+let currentMessageTab="official";
+function switchMessageTab(tab){
+ currentMessageTab=tab;
+ document.getElementById("officialMessages").classList.toggle("hidden",tab!=="official");
+ document.getElementById("friendRequestMessages").classList.toggle("hidden",tab!=="requests");
+ document.getElementById("privateChatView").classList.add("hidden");
+ if(tab==="requests")loadMessageFriendRequests();
+ if(tab==="chats")loadPrivateFriendList();
+}
+function openMessageSection(tab){
+ document.getElementById("messageHomeList").classList.add("hidden");
+ document.getElementById("messageDetailView").classList.remove("hidden");
+ switchMessageTab(tab);
+}
+function backToMessageList(){
+ document.getElementById("messageDetailView").classList.add("hidden");
+ document.getElementById("messageHomeList").classList.remove("hidden");
+}
+async function loadMessages(){
+ if(!currentUser||!db)return;
+ backToMessageList();
+ loadPrivateFriendList();
+ const list=document.getElementById("officialMessageList");
+ list.textContent="Loading official messages...";
+ try{
+  const {data,error}=await db.from("official_announcements").select("id,title,body,created_at").order("created_at",{ascending:false}).limit(100);
+  if(error)throw error;
+  list.innerHTML=data&&data.length?data.map(m=>'<div class="listrow" style="display:block"><b>👑 '+safeText(m.title)+'</b><p>'+safeText(m.body).replace(/\n/g,"<br>")+'</p><span class="notice">'+new Date(m.created_at).toLocaleString()+'</span></div>').join(""):'<p class="muted">No official announcements yet.</p>';
+  const preview=document.getElementById("officialPreview"),time=document.getElementById("officialTime");
+  if(data&&data.length){preview.textContent=data[0].title+": "+data[0].body;time.textContent=new Date(data[0].created_at).toLocaleDateString();}
+  else {preview.textContent="Official announcements from the app team";time.textContent="";}
+  const {data:adminData,error:adminError}=await db.rpc("is_ind99_admin");
+  if(adminError)throw adminError;
+  document.getElementById("officialComposer").classList.toggle("hidden",!adminData);
+ }catch(e){list.textContent="Could not load messages: "+(e.message||"Unknown error");}
+}
+async function sendOfficialAnnouncement(){
+ const title=document.getElementById("announcementTitle").value.trim();
+ const body=document.getElementById("announcementBody").value.trim();
+ if(!title||!body){message("Title aur message dono likho.","error");return;}
+ try{
+  const {data,error}=await db.rpc("send_official_announcement",{p_title:title,p_body:body});
+  if(error)throw error;
+  document.getElementById("announcementTitle").value="";
+  document.getElementById("announcementBody").value="";
+  message("Official message sabhi users ke liye publish ho gaya.");
+  await loadMessages();
+ }catch(e){message(e.message||"Announcement send nahi hua.","error");}
+}
+let activeSupportThreadId=null;
+let isSupportOwner=false;
+async function loadSupport(){
+ if(!currentUser||!db)return;
+ activeSupportThreadId=null;
+ document.getElementById("supportConversation").classList.add("hidden");
+ document.getElementById("mySupportThreads").textContent="Loading...";
+ try{
+  const {data:adminData,error:adminError}=await db.rpc("is_ind99_admin");
+  if(adminError)throw adminError;
+  isSupportOwner=!!adminData;
+  document.getElementById("ownerSupportInbox").classList.toggle("hidden",!isSupportOwner);
+  const {data:mine,error:mineError}=await db.from("support_threads").select("id,subject,status,created_at").eq("user_id",currentUser.id).order("created_at",{ascending:false});
+  if(mineError)throw mineError;
+  renderSupportThreads(mine||[],"mySupportThreads",false);
+  if(isSupportOwner){
+   const {data:all,error:allError}=await db.from("support_threads").select("id,user_id,subject,status,created_at").order("created_at",{ascending:false}).limit(200);
+   if(allError)throw allError;
+   renderSupportThreads(all||[],"ownerSupportThreads",true);
+  }
+ }catch(e){
+  document.getElementById("mySupportThreads").textContent="Support load error: "+(e.message||"Unknown error");
+ }
+}
+function renderSupportThreads(rows,elementId,ownerView){
+ const box=document.getElementById(elementId);
+ if(!rows.length){box.innerHTML='<p class="muted">Abhi koi support message nahi hai.</p>';return;}
+ box.innerHTML=rows.map(t=>'<div class="listrow" style="align-items:center"><div class="grow"><b>'+safeText(t.subject)+'</b><div class="muted">'+(ownerView?'User: '+safeText(t.user_id.slice(0,8))+' • ':'')+supportStatusLabel(t.status)+' • '+new Date(t.created_at).toLocaleString()+'</div></div><button class="secondary" onclick="openSupportConversation('+Number(t.id)+',\''+(ownerView?'owner':'user')+'\')">Open</button></div>').join('');
+}
+async function createSupportTicket(){
+ if(!currentUser){message("Pehle login karein.","error");return;}
+ const subject=document.getElementById("supportSubject").value.trim();
+ const body=document.getElementById("supportFirstMessage").value.trim();
+ if(!subject||!body){message("Subject aur message dono likhein.","error");return;}
+ const button=document.getElementById("supportCreateButton");button.disabled=true;
+ try{
+  const {data:thread,error:threadError}=await db.from("support_threads").insert({user_id:currentUser.id,subject}).select("id").single();
+  if(threadError)throw threadError;
+  const {error:messageError}=await db.from("support_messages").insert({thread_id:thread.id,sender_id:currentUser.id,body});
+  if(messageError)throw messageError;
+  document.getElementById("supportSubject").value="";
+  document.getElementById("supportFirstMessage").value="";
+  message("Aapka message Owner ko bhej diya gaya.");
+  await loadSupport();
+  await openSupportConversation(thread.id,"user");
+ }catch(e){message("Message send nahi hua: "+(e.message||"Unknown error"),"error");}
+ finally{button.disabled=false;}
+}
+async function openSupportConversation(threadId,view){
+ if(!currentUser)return;
+ activeSupportThreadId=Number(threadId);
+ const box=document.getElementById("supportConversationMessages");
+ document.getElementById("supportConversation").classList.remove("hidden");
+ box.innerHTML='<p class="muted">Loading conversation...</p>';
+ try{
+  const {data:thread,error:threadError}=await db.from("support_threads").select("id,user_id,subject,status").eq("id",activeSupportThreadId).single();
+  if(threadError)throw threadError;
+  if(thread.user_id!==currentUser.id&&!isSupportOwner)throw new Error("Aapko is conversation ka access nahi hai.");
+  document.getElementById("supportConversationTitle").textContent="📨 "+thread.subject;
+  document.getElementById("supportThreadStatus").textContent="Status: "+supportStatusLabel(thread.status);
+  document.getElementById("supportThreadActions").classList.toggle("hidden",!isSupportOwner);
+  document.getElementById("supportStatusButton").textContent=thread.status==="closed"?"Reopen Ticket":"Close Ticket";
+  document.getElementById("supportReplyButton").disabled=thread.status==="closed";
+  const {data:msgs,error}=await db.from("support_messages").select("id,sender_id,body,created_at").eq("thread_id",activeSupportThreadId).order("created_at",{ascending:true});
+  if(error)throw error;
+  box.innerHTML=(msgs||[]).map(m=>'<div class="card" style="margin:8px 0;background:'+(m.sender_id===currentUser.id?'#fff8e7':'#f7f7f7')+'"><b>'+(m.sender_id===currentUser.id?'You':(isSupportOwner?'Member':'Owner'))+'</b><p style="white-space:pre-wrap">'+safeText(m.body)+'</p><span class="notice">'+new Date(m.created_at).toLocaleString()+'</span></div>').join('')||'<p class="muted">No messages yet.</p>';
+  document.getElementById("supportReplyButton").textContent="Send Reply";
+ }catch(e){box.textContent="Conversation load error: "+(e.message||"Unknown error");}
+}
+async function sendSupportReply(){
+ if(!activeSupportThreadId||!currentUser)return;
+ const input=document.getElementById("supportReplyText"),body=input.value.trim();
+ if(!body){message("Reply likhein.","error");return;}
+ const button=document.getElementById("supportReplyButton");button.disabled=true;
+ try{
+  const {data:thread,error:threadError}=await db.from("support_threads").select("id,user_id,status").eq("id",activeSupportThreadId).single();
+  if(threadError)throw threadError;
+  if(thread.status==="closed")throw new Error("Ye ticket closed hai. Owner se reopen karne ko kahein.");
+  const {error}=await db.from("support_messages").insert({thread_id:activeSupportThreadId,sender_id:currentUser.id,body});
+  if(error)throw error;
+  if(isSupportOwner){
+   const {error:statusError}=await db.from("support_threads").update({status:"replied"}).eq("id",activeSupportThreadId);
+   if(statusError)throw statusError;
+  }
+  input.value="";
+  await openSupportConversation(activeSupportThreadId,isSupportOwner?"owner":"user");
+  message("Reply send ho gaya.");
+ }catch(e){message("Reply send nahi hua: "+(e.message||"Unknown error"),"error");}
+ finally{button.disabled=false;}
+}
+function supportStatusLabel(status){return status==="closed"?"Closed":status==="replied"?"Replied":"New / Open";}
+async function toggleSupportStatus(){
+ if(!isSupportOwner||!activeSupportThreadId)return;
+ const button=document.getElementById("supportStatusButton");button.disabled=true;
+ try{
+  const {data:thread,error:readError}=await db.from("support_threads").select("status").eq("id",activeSupportThreadId).single();
+  if(readError)throw readError;
+  const next=thread.status==="closed"?"open":"closed";
+  const {error}=await db.from("support_threads").update({status:next}).eq("id",activeSupportThreadId);
+  if(error)throw error;
+  const threadId=activeSupportThreadId;
+  message(next==="closed"?"Support ticket closed.":"Support ticket reopened.");
+  await loadSupport();
+  await openSupportConversation(threadId,"owner");
+ }catch(e){message("Status update nahi hua: "+(e.message||"Unknown error"),"error");}
+ finally{button.disabled=false;}
+}
+function closeSupportConversation(){activeSupportThreadId=null;document.getElementById("supportConversation").classList.add("hidden");}
+
+let activePrivateFriend=null;
+async function loadPrivateFriendList(){
+ if(!currentUser||!db)return;
+ const box=document.getElementById("privateFriendList");
+ if(box)box.innerHTML='<p class="muted">Friends load ho rahe hain...</p>';
+ try{
+  const {data,error}=await db.rpc("get_my_social_data");if(error)throw error;
+  const friends=(data&&data.friends)||[];
+  if(!box)return;
+  if(!friends.length){box.innerHTML='<p class="muted">Abhi accepted friends nahi hain. Friend Request accept hone ke baad yahan chat dikhegi.</p>';return;}
+  box.innerHTML=friends.map(row=>{
+   const u=row.user||row; const id=Number(u.public_user_id);
+   const avatar=u.avatar_url&&/^https:\/\//i.test(u.avatar_url)?'<img src="'+safeText(u.avatar_url)+'" alt="">':'<span class="friend-chat-avatar">👤</span>';
+   const unread=Number(row.unread_count||u.unread_count||0);const online=!!(row.is_online||u.is_online);return '<button class="friend-chat-row" onclick="openPrivateChat('+id+')">'+avatar+'<span class="friend-chat-meta"><b>'+safeText(u.username||'Friend')+'</b><small>'+(online?'🟢 Online':'Last seen/status available')+'</small></span>'+(unread?'<span class="unread-badge">'+unread+'</span>':'')+'<span>›</span></button>';
+  }).join('');await refreshUnreadCounts();
+ }catch(e){if(box)box.innerHTML='<p class="muted">Friends load nahi hue: '+safeText(e.message||'Error')+'</p>';}
+}
+async function openPrivateChat(publicId){
+ if(!currentUser||!db)return;
+ try{
+  const {data,error}=await db.rpc('get_my_social_data');if(error)throw error;
+  const friend=((data&&data.friends)||[]).find(x=>Number(((x.user||x).public_user_id))===Number(publicId));
+  if(!friend)throw new Error('Chat sirf accepted friends ke saath khul sakti hai.');
+  const friendUser=friend.user||friend; const name=friendUser.username||'Friend'; const avatar=friendUser.avatar_url||'';
+  activePrivateFriend={publicId:Number(publicId),name};
+  // Switch from the Messages home list into the detail container before showing chat.
+  document.getElementById('messageHomeList').classList.add('hidden');
+  document.getElementById('messageDetailView').classList.remove('hidden');
+  document.getElementById('officialMessages').classList.add('hidden');
+  document.getElementById('friendRequestMessages').classList.add('hidden');
+  document.getElementById('privateChatView').classList.remove('hidden');
+  document.getElementById('privateChatName').textContent=activePrivateFriend.name;
+  document.getElementById('privateChatUserId').textContent='ID: '+publicId;
+  const img=document.getElementById('privateChatAvatar'),fallback=document.getElementById('privateChatAvatarFallback');
+  if(avatar&&/^https:\/\//i.test(avatar)){img.src=avatar;img.style.display='block';fallback.style.display='none';}else{img.style.display='none';fallback.style.display='grid';}
+  await loadPrivateChatMessages();await refreshFriendPresence();await refreshUnreadCounts();
+ }catch(e){message(e.message||'Chat open nahi hui.','error');}
+}
+function backToFriendChats(){
+ activePrivateFriend=null;
+ document.getElementById('privateChatView').classList.add('hidden');
+ document.getElementById('messageDetailView').classList.add('hidden');
+ document.getElementById('messageHomeList').classList.remove('hidden');
+ loadPrivateFriendList();
+}
+async function loadPrivateChatMessages(){
+ if(!activePrivateFriend||!currentUser)return;
+ const box=document.getElementById('privateChatMessages');box.innerHTML='<p class="muted">Messages load ho rahe hain...</p>';
+ try{
+  const {data,error}=await db.rpc('get_friend_chat_messages',{p_friend_public_id:activePrivateFriend.publicId});if(error)throw error;
+  box.innerHTML=(data||[]).map(m=>'<div class="chat-bubble '+(m.sender_id===currentUser.id?'mine':'')+'">'+(m.body?safeText(m.body):'')+(m.image_url?'<a href="'+safeText(m.image_url)+'" target="_blank"><img class="chat-photo" src="'+safeText(m.image_url)+'" alt="Chat photo"></a>':'')+'<time>'+new Date(m.created_at).toLocaleString()+'</time></div>').join('')||'<p class="muted">Abhi chat khali hai. Pehla message bhejein!</p>';
+  box.scrollTop=box.scrollHeight;
+  await db.rpc('mark_friend_chat_read',{p_friend_public_id:activePrivateFriend.publicId});
+ }catch(e){box.innerHTML='<p class="muted">Messages load nahi hue: '+safeText(e.message||'Error')+'</p>';}
+}
+async function sendPrivateChatMessage(){
+ if(!activePrivateFriend||!currentUser)return;
+ const input=document.getElementById('privateChatInput'),body=input.value.trim();if(!body)return;
+ const button=document.getElementById('privateChatSend');button.disabled=true;
+ try{
+  const {error}=await db.rpc('send_friend_chat_message',{p_receiver_public_id:activePrivateFriend.publicId,p_body:body});if(error)throw error;
+  input.value='';await loadPrivateChatMessages();
+ }catch(e){message('Message send nahi hua: '+(e.message||'Error'),'error');}
+ finally{button.disabled=false;}
+}
+let chatPresenceTimer=null,chatPollTimer=null,lastChatNoticeAt=0,previousUnreadTotal=null;
+async function updateMyChatPresence(){if(!currentUser||!db)return;try{await db.rpc('set_my_chat_presence',{p_is_online:document.visibilityState==='visible'});}catch(e){console.warn('Presence update:',e.message||e);}}
+function startChatPresence(){if(chatPresenceTimer)clearInterval(chatPresenceTimer);updateMyChatPresence();chatPresenceTimer=setInterval(updateMyChatPresence,45000);document.addEventListener('visibilitychange',updateMyChatPresence);if(chatPollTimer)clearInterval(chatPollTimer);chatPollTimer=setInterval(async()=>{if(!currentUser||!db)return;try{await refreshUnreadCounts();if(activePrivateFriend&& !document.getElementById('privateChatView').classList.contains('hidden'))await loadPrivateChatMessages();}catch(e){console.warn(e);}},15000);}
+async function refreshUnreadCounts(){if(!currentUser||!db)return;const {data,error}=await db.rpc('get_my_chat_unread_counts');if(error)throw error;const map=new Map((data||[]).map(x=>[Number(x.friend_public_id),Number(x.unread_count)]));let total=0;document.querySelectorAll('.friend-chat-row').forEach(b=>{const n=Number((b.getAttribute('onclick')||'').match(/\d+/)?.[0]||0),count=map.get(n)||0;total+=count;let badge=b.querySelector('.unread-badge');if(count){if(!badge){badge=document.createElement('span');badge.className='unread-badge';b.insertBefore(badge,b.lastElementChild);}badge.textContent=count;}else if(badge)badge.remove();});const all=document.getElementById('allUnreadCount');if(all){all.textContent=total;all.style.display=total?'inline-block':'none';}if(previousUnreadTotal!==null&&total>previousUnreadTotal&&document.getElementById('messagesPage')?.classList.contains('hidden')===false){const note=document.getElementById('chatInAppNotice');if(note&&!document.getElementById('privateChatView').classList.contains('hidden')){note.textContent='Naya message aaya hai.';note.style.display='block';}else{message('💬 Aapke paas naya private message hai.');}}previousUnreadTotal=total;}
+async function refreshFriendPresence(){if(!activePrivateFriend)return;try{const {data,error}=await db.rpc('get_friend_chat_presence',{p_friend_public_id:activePrivateFriend.publicId});if(error)throw error;const p=data&&data[0],el=document.getElementById('privateChatPresence');if(!el)return;if(!p){el.textContent='Status unavailable';return;}el.textContent=p.is_online?'🟢 Online':p.last_seen?'Last seen: '+new Date(p.last_seen).toLocaleString():'Offline';}catch(e){document.getElementById('privateChatPresence').textContent='Presence setup pending';}}
+async function sendPrivateChatPhoto(event){const file=event.target.files&&event.target.files[0];if(!file||!activePrivateFriend||!currentUser)return;if(!['image/jpeg','image/png','image/webp'].includes(file.type)){message('JPG, PNG ya WEBP photo choose karein.','error');event.target.value='';return;}if(file.size>5*1024*1024){message('Photo 5 MB se chhoti honi chahiye.','error');event.target.value='';return;}try{message('Photo upload ho rahi hai...');const ext=file.type==='image/png'?'png':file.type==='image/webp'?'webp':'jpg',path=currentUser.id+'/'+Date.now()+'.'+ext;const {error:upErr}=await db.storage.from('chat-photos').upload(path,file,{contentType:file.type,upsert:false});if(upErr)throw upErr;const {data}=db.storage.from('chat-photos').getPublicUrl(path);const {error}=await db.rpc('send_friend_chat_photo',{p_receiver_public_id:activePrivateFriend.publicId,p_image_url:data.publicUrl});if(error)throw error;await loadPrivateChatMessages();message('Photo send ho gayi!');}catch(e){message('Photo send nahi hui: '+(e.message||'SQL/Storage setup check karein.'),'error');}finally{event.target.value='';}}
+async function loadMessageFriendRequests(){
+ if(!currentUser||!db)return;
+ const box=document.getElementById("messageFriendRequests");
+ try{
+  const {data,error}=await db.rpc("get_my_social_data");
+  if(error)throw error;
+  const rows=data&&data.requests||[];
+  box.innerHTML=rows.length?rows.map(r=>{
+   const avatar=(r.user.avatar_url&&/^https:\/\//i.test(r.user.avatar_url))
+     ? '<img src="'+safeText(r.user.avatar_url)+'" alt="Profile photo" style="width:48px;height:48px;border-radius:50%;object-fit:cover;border:2px solid #d6b45c">'
+     : '<div style="width:48px;height:48px;border-radius:50%;background:#f5edda;display:grid;place-items:center;font-size:23px">👤</div>';
+   return '<div class="listrow" style="align-items:center;gap:10px">'+avatar+'<div class="grow"><b>'+safeText(r.user.username||"Player")+'</b><div class="muted">ID: '+safeText(r.user.public_user_id)+'</div></div><button onclick="respondFriendRequest('+Number(r.request_id)+',true);loadMessageFriendRequests()">Accept</button><button class="secondary" onclick="respondFriendRequest('+Number(r.request_id)+',false);loadMessageFriendRequests()">Reject</button></div>';
+  }).join(""):'<p class="muted">No incoming friend requests.</p>';
+  document.getElementById("sentFriendRequests").textContent="Sent request history can be added in the next update.";
+ }catch(e){box.textContent="Could not load requests: "+(e.message||"Unknown error");}
+}
+
+window.addEventListener("error",function(e){const box=document.getElementById("message");if(box){box.textContent="Website script error: "+(e.message||"Unknown error");box.className="error";box.style.display="block";}});
+init();
+</script>
+</body>
+</html>
